@@ -11,6 +11,9 @@ COPY index.html tsconfig.json tsconfig.node.json tsconfig.app.json vite.config.t
 
 COPY src/ ./src/
 
+# copied into the build as they are (the favicon)
+COPY public/ ./public/
+
 RUN npm run build
 
 # ---- run ----

@@ -1,2 +1,8 @@
 node_modules/
 dist/
+
+# Playwright: results, the HTML report, and the test stack's logs and seed.json
+/test-results/
+/playwright-report/
+/blob-report/
+/e2e/.stack/

@@ -1,0 +1,27 @@
+{
+  /* The end-to-end tests' own settings (editors use the nearest tsconfig.json), checked by
+     `npm run test:e2e` before the tests run. Separate from ../tsconfig.json, so the app's
+     build (and its Docker image, which has no tests in it) doesn't need them. */
+  "compilerOptions": {
+    "target": "es2023",
+    /* the tests run in Node, and their page.evaluate() callbacks in the browser */
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "skipLibCheck": true,
+
+    /* Bundler mode; imports between e2e files name their .ts file, as Node needs */
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["."]
+}

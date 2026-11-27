@@ -31,7 +31,7 @@ balances. Secondary: admin setup.
 | Charts | Lightweight Charts 5.3 (Apache-2.0) | Candlesticks + volume. Requires its attribution notice (see Licenses). |
 | Data | TanStack Query + `src/api` (unchanged) | Add `queryOptions` factories so query keys live in one place. |
 | Fonts | Archivo variable, self-hosted (`@fontsource-variable/archivo`, OFL) | Check that the width axis (`wdth.css`) is importable in phase 1. |
-| Tests | Playwright (`@playwright/test` 1.65) | Phase 6. Downloading its browser (about 150 MB) needs the user's OK first. |
+| Tests | Playwright (`@playwright/test` 1.65.1) | Phase 6. Runs in the installed Google Chrome, so nothing to download (decision 8). |
 
 ## Design direction: "Ledger paper"
 
@@ -319,13 +319,23 @@ answered yes).
       "Cancel only" show there now (the markets list on phones does the same). Also added the
       favicon `index.html` pointed to but never had (`public/favicon.svg`)
 
-### Phase 6: Playwright
-- [ ] `@playwright/test` + Chromium (ask before downloading)
-- [ ] Script for a throwaway test stack: Postgres, TigerBeetle, Redis in containers; backend and
-      engine run natively; seeded trades
-- [ ] Tests: every route renders, trade flow (place a real order), error messages, deposits,
-      admin forms, mobile layout, theme toggle
-- [ ] Run, fix, document how to run them
+### Phase 6: Playwright (done 2026-11-27)
+- [x] `@playwright/test` 1.65.1 (pinned: a new version wants a new browser build). No
+      download: the tests run in the installed Google Chrome (decision 8)
+- [x] `e2e/stack.sh`: Postgres, TigerBeetle and Redis in containers named `frontend-e2e-*`
+      on their own ports, the engine and the backend built from the checkout and run
+      natively, then `e2e/seed.ts` adds the test data. Removes everything when it's stopped
+      (SIGTERM from Playwright, or Ctrl+C), so every run starts empty
+- [x] 35 tests in 8 files: every route renders with no console errors, the sidebar, the skip
+      link; the trade page (price, chart, trades, the market's and your orders, switching
+      market), real orders (a buy and a sell that wait in the book, a buy that fills, one the
+      money doesn't cover), the order form's checks; orders with filters in the address, the
+      order page (fills and totals, why it was rejected or cancelled, "Show all"); a
+      newcomer's first user, account and deposit, closing and reopening an account, users;
+      ledgers and markets; phone layouts; the theme; missing things and a server that can't
+      be reached
+- [x] Ran, fixed, documented in `README.md` (which was still Vite's template): one command,
+      `npm run test:e2e`, about 40 s once the Rust code is built
 
 ## Open questions (defaults apply if not answered)
 
@@ -360,6 +370,12 @@ Chosen by Claude on 2026-11-23, after the user left the choice open:
    (decision 5's wording), never with made-up data. Each such feature sits behind a flag in
    `lib/engine-support.ts`, so switching it on later is a one-line change, and the real
    requests stay wired wherever the endpoint already exists.
+
+Answered by the user on 2026-11-27:
+
+8. The end-to-end tests use the Google Chrome installed on the computer (Playwright's
+   `channel: "chrome"`), not a downloaded browser. Without Chrome: `npx playwright install
+   chromium` (about 290 MB) and `PW_BROWSER=chromium`.
 
 ## Notes for later phases
 
@@ -486,7 +502,35 @@ Things decided or learned while building, which the next phases rely on:
   with its own `refetchInterval` on the shared `["markets"]` key.
 - **npm audit** reports 13 findings, all in build tools (ESLint, typescript-eslint, the shadcn
   CLI and its `zod`), none in the code the browser runs. Don't run `npm audit fix` blindly:
-  it changes dependency versions.
+  it changes dependency versions. Still 13 after adding Playwright (phase 6).
+- **End-to-end tests (phase 6):** how to run them is in `README.md`.
+  - The stack: the backend's port 8000 and the engine's 50051 are fixed in their `main.rs`,
+    so the dev stack has to be stopped; the containers use 55433, 3401 and 56380.
+    `stack.sh` also sets `ROUTER_REDIS_URL` and `ENGINE_INSTANCE`, which main's engine
+    needs (this branch's ignores them). TigerBeetle is compose's image (`latest`, 0.17.9
+    here); `backend/scripts/integration-test.sh` pins 0.16.67 for the backend's client, so
+    if the handshake fails ("client release too low/high"), pin it the same way.
+  - The global setup refuses a backend on port 8000 that isn't the test stack (no
+    `frontend-e2e-postgres` container or no `seed.json`), so the tests never write into the
+    dev stack's data.
+  - The seed writes trades and order states into Postgres because the consumer can't run.
+    Once the engine streams its events, trades can come from real orders instead, and the
+    tests can check fills and order states after placing an order (today only the toast
+    shows the engine's answer).
+  - Keeping tests apart: anything a test changes belongs to its own `trader` or has a new
+    symbol, and the seeded order book is only read. Orders keep away from the seeded prices
+    (buys at 50,000.00 and sells at 90,000.00 wait); the fill test brings its own seller at
+    65,000.00. Lists of the market's orders are filtered to "New", a stored status that
+    orders placed by tests don't have on this stack. Two tests broke on the third run in a
+    row on one stack before these rules.
+  - Found while writing them: sonner keeps a toast while the mouse is over it, so a control
+    under a toast (low on the page, on the right) can't be clicked until the mouse moves;
+    the empty portfolio has two "Open account" buttons; Radix selects keep a hidden native
+    `<select>` for forms, which `getByRole` skips.
+  - Types: `playwright.config.ts` is checked with `vite.config.ts` (`tsconfig.node.json`),
+    the tests by `e2e/tsconfig.json`, which `tsconfig.json` doesn't reference, so the Docker
+    image's build (no tests in it) doesn't need them. The Dockerfile copies `public/` now:
+    the favicon from phase 5 was missing from the image.
 
 ## Licenses
 
@@ -565,3 +609,14 @@ Things decided or learned while building, which the next phases rely on:
   host") and needed a quit and reopen. Critique: removed the "Trading" badge beside the
   price. Next: phase 6 (Playwright), when the user says go; it needs their OK to download
   Chromium.
+- 2026-11-27: phase 6 done. The user chose the installed Chrome over downloading
+  Playwright's browser. `e2e/stack.sh` (the throwaway stack, which cleans up on SIGTERM and
+  Ctrl+C), `e2e/seed.ts` (alice, bob and carol, 493 BTC-USD trades over two days, alice's
+  orders in every state), fixtures (`trader`, `actAs`, `seed`) and 35 tests in 8 files.
+  `npm run test:e2e` passes from nothing in 38 s; three runs in a row on one stack passed
+  after fixing two tests that counted on running first. Checked by hand: the cleanup after
+  SIGTERM and after interrupting Playwright, and the refusal of a backend on port 8000 that
+  isn't the test stack. Fixed on the way: the Dockerfile left out `public/` (the favicon),
+  and the frontend README was still Vite's template. Two of phase 5's test containers
+  (`cc-test-tb`, `cc-test-pg`) had been left behind and were removed. All six phases are
+  done; open questions 1, 3, 4 and 5 are still for Alvaro.
