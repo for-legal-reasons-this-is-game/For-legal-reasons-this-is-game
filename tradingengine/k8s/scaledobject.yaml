@@ -1,0 +1,20 @@
+# KEDA: scale the engine 0..8 on the number of markets waiting for a pod.
+# The router pushes a market name onto `task:to_be_created` when no engine is active for it.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: tradingengine
+  namespace: transcendence
+spec:
+  scaleTargetRef:
+    name: tradingengine
+  minReplicaCount: 0
+  maxReplicaCount: 8
+  cooldownPeriod: 300
+  triggers:
+    - type: redis
+      metadata:
+        address: tradingengine-redis.transcendence.svc.cluster.local:6379
+        listName: task:to_be_created
+        # one engine pod per market: one pod per waiting market
+        listLength: "1"

@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tradingengine
+  namespace: transcendence
+  labels:
+    app: tradingengine
+spec:
+  # KEDA owns the replica count (0..8, one pod per market, see scaledobject.yaml)
+  replicas: 0
+  selector:
+    matchLabels:
+      app: tradingengine
+  template:
+    metadata:
+      labels:
+        app: tradingengine
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: tradingengine
+          image: tradingengine:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 50051
+          env:
+            - name: ROUTER_REDIS_URL
+              value: redis://tradingengine-redis:6379
+            - name: REDIS_URL
+              value: redis://tradingengine-redis:6379
+            - name: CONSUMER_URL
+              value: http://consumer:50052
+          readinessProbe:
+            exec:
+              command: ["grpc_health_probe", "-addr=:50051"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
