@@ -2,19 +2,18 @@ import { type User } from "../types/User";
 import { api, errorMessage } from "../api";
 import { useQuery } from "@tanstack/react-query";
 
-function User({ user, setUserID }: { user: User; setUserID: (id: string) => void }) {
+function User({ user }: { user: User }) {
     return (
         <>
             <span>user: {user.user_name}</span>
             <br />
             <span>id: {user.user_id}</span>
-            <button onClick={() => setUserID(user.user_id)}>Select User</button>
             <br />
         </>
     );
 }
 
-export function ListUsers({ setUserID }: { setUserID: (id: string) => void }) {
+export function ListUsers() {
     const { isFetching, isError, data, error, refetch } = useQuery({
         queryKey: ["users"],
         queryFn: () => api.users.list(),
@@ -29,7 +28,7 @@ export function ListUsers({ setUserID }: { setUserID: (id: string) => void }) {
             {data?.map((user) => {
                 return (
                     <div key={user.user_id}>
-                        <User user={user} setUserID={setUserID} />
+                        <User user={user} />
                         <br />
                     </div>
                 );

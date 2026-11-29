@@ -1,37 +1,60 @@
 #!/usr/bin/env bash
-# Drives the browser-based auth-code+PKCE login flow against the `e2e` realm's
-# `frontend` client, then exchanges the resulting code for tokens.
-# Requires `docker compose up -d` to already be running (see compose.yaml).
+# Logs in through the backend the way a browser does, with curl: the backend's /auth/login,
+# Keycloak's login form, the backend's /auth/callback. Then checks /auth/me and logs out.
+#
+# Needs Keycloak (`docker compose up -d` in this folder, realm `e2e`) and a backend started with
+# the matching OIDC_* settings (OIDC_ISSUER_URL=http://localhost:8081/realms/e2e,
+# OIDC_CLIENT_ID=trading-app, OIDC_CLIENT_SECRET=e2e-app-secret,
+# OIDC_REDIRECT_URL=http://localhost:8000/api/v1/auth/callback).
+#
+# Usage: e2e-login-test.sh [username] [password]
+#   e2e-login-test.sh                          # a regular user
+#   e2e-login-test.sh e2e-admin e2e-password   # an admin
 set -euo pipefail
 
-KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8081}"
-REALM="${REALM:-e2e}"
-CLIENT_ID="${CLIENT_ID:-frontend}"
-REDIRECT_URI="${REDIRECT_URI:-http://localhost:3000/}"
+BACKEND_URL="${BACKEND_URL:-http://localhost:8000}"
+# Must equal the backend's ALLOWED_ORIGIN: logout is a POST, so it needs an Origin header.
+ALLOWED_ORIGIN="${ALLOWED_ORIGIN:-http://localhost:5173}"
+USERNAME="${1:-e2e-user}"
+PASSWORD="${2:-e2e-password}"
 
-CODE_VERIFIER=$(openssl rand -base64 48 | tr -d '=+/' | cut -c1-64)
-CODE_CHALLENGE=$(printf '%s' "$CODE_VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr -d '=' | tr '+/' '-_')
+backend_jar=$(mktemp)
+keycloak_jar=$(mktemp)
+trap 'rm -f "$backend_jar" "$keycloak_jar"' EXIT
 
-AUTH_URL="${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/auth?client_id=${CLIENT_ID}&redirect_uri=${REDIRECT_URI}&response_type=code&scope=openid&code_challenge=${CODE_CHALLENGE}&code_challenge_method=S256"
+# Prints the Location header of a request without following it.
+redirect_of() { curl -s -o /dev/null -w '%{redirect_url}' "$@"; }
 
-echo "==> open this URL in a browser and log in (e.g. e2e-user / e2e-password):"
-echo "$AUTH_URL"
-echo
-echo "==> after login you'll land on a page that fails to load (nothing runs on ${REDIRECT_URI})."
-echo "    copy the 'code' query parameter from that browser address bar."
-echo
-read -rp "paste code: " AUTH_CODE
+echo "==> starting the login at ${BACKEND_URL}/api/v1/auth/login"
+auth_url=$(redirect_of -c "$backend_jar" "${BACKEND_URL}/api/v1/auth/login")
+[[ -n "$auth_url" ]] || { echo "no redirect to Keycloak: is it running, and is the backend configured for it?" >&2; exit 1; }
 
-echo "==> exchanging code for tokens"
-RESPONSE=$(curl -sf -X POST "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
-  -d "grant_type=authorization_code" \
-  -d "client_id=${CLIENT_ID}" \
-  -d "code=${AUTH_CODE}" \
-  -d "redirect_uri=${REDIRECT_URI}" \
-  -d "code_verifier=${CODE_VERIFIER}")
+echo "==> opening Keycloak's login page"
+page=$(curl -s -c "$keycloak_jar" -b "$keycloak_jar" "$auth_url")
+form_action=$(printf '%s' "$page" | grep -o 'action="[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+[[ -n "$form_action" ]] || { echo "login form not found on Keycloak's page" >&2; exit 1; }
 
-if command -v jq >/dev/null 2>&1; then
-  echo "$RESPONSE" | jq .
-else
-  echo "$RESPONSE"
-fi
+echo "==> sending the credentials of ${USERNAME}"
+callback_url=$(redirect_of -c "$keycloak_jar" -b "$keycloak_jar" \
+  --data-urlencode "username=${USERNAME}" --data-urlencode "password=${PASSWORD}" \
+  --data-urlencode "credentialId=" "$form_action")
+[[ "$callback_url" == *"/auth/callback"* ]] || { echo "login refused; Keycloak redirected to: ${callback_url:-nowhere}" >&2; exit 1; }
+
+echo "==> following the callback into the backend"
+headers=$(curl -s -o /dev/null -D - -c "$backend_jar" -b "$backend_jar" "$callback_url")
+status=$(printf '%s' "$headers" | head -1 | tr -d '\r')
+echo "    ${status}"
+grep -qi '^set-cookie: session=' <<<"$headers" || { echo "the backend did not set a session cookie:" >&2; echo "$headers" >&2; exit 1; }
+
+echo "==> GET /auth/me"
+me=$(curl -s -b "$backend_jar" "${BACKEND_URL}/api/v1/auth/me")
+echo "    ${me}"
+
+echo "==> POST /auth/logout"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$backend_jar" -c "$backend_jar" -X POST -H "Origin: ${ALLOWED_ORIGIN}" "${BACKEND_URL}/api/v1/auth/logout")
+echo "    ${code} (expected 204)"
+[[ "$code" == "204" ]]
+
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$backend_jar" "${BACKEND_URL}/api/v1/auth/me")
+echo "==> GET /auth/me after logout: ${code} (expected 401)"
+[[ "$code" == "401" ]]

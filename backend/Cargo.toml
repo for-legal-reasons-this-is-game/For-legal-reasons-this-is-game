@@ -24,7 +24,14 @@ proto = {path = "../proto"}
 redis = { version = "1.8.1", features = ["tokio-comp", "connection-manager"] }
 tokio-util = "0.7"
 primitive-types = { version = "0.14.0", default-features = false }
+openidconnect = "4.1"
+tower-sessions = "0.15"
+tower-sessions-redis-store = "0.17"
+base64 = "0.22"
 [dev-dependencies]
 tokio = { version = "1.53.0", features = ["full", "test-util"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "native-tls"] }
 uuid = { version = "1.24.0", features = ["v4"] }
+# throwaway signing keys for the fake Keycloak in tests/common/auth.rs
+rsa = { version = "0.9", features = ["pem"] }
+chrono = "0.4"
