@@ -16,7 +16,6 @@ service TradingEngine {
   rpc ModifyOrder(ModifyOrderRequest) returns (ModifyOrderResponse);
 
   //for subscription
-  rpc SubscribeEvents(SubscribeEventsRequest) returns (stream EventItem);
   rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (stream MarketDataItem);
 }
 
@@ -154,3 +153,11 @@ message ModifyOrderResponse {
   Uint128 filled_quote_quantity = 7;
 }
 
+message EngineCommand {
+   oneof body {
+    SetMarketRequest set_market = 1;
+    PlaceOrderRequest place_order = 2;
+    CancelOrderRequest cancel_order = 3;
+   }
+   string reply_to = 4;
+}

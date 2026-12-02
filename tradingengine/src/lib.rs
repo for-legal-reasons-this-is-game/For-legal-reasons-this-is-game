@@ -1,17 +1,23 @@
 pub mod book;
 pub mod cancel;
+pub mod command_cache;
 pub mod engine;
+pub mod engine_state;
 pub mod error;
+pub mod event_sender;
+pub mod events;
 pub mod fee;
 pub mod ids;
 pub mod market;
 pub mod order;
 pub mod place;
 pub mod price;
+pub mod proto_bytes;
 pub mod quantity;
 pub mod quote;
+pub mod redis_store;
 pub mod resting_order;
-pub mod service;
+pub mod router_consumer;
 pub mod wire;
 
 mod wide;

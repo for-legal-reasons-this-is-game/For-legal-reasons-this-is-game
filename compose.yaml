@@ -78,7 +78,7 @@ services:
       dockerfile: tradingengine/Dockerfile
     restart: unless-stopped
     # the backend reaches it in-network at http://tradingengine:50051;
-    # the host port is published for grpcurl/grpcui (reflection is enabled).
+    # the host port is published for grpcurl/grpcui for healthcheck.
     ports:
       - "${TRADINGENGINE_PORT:-50051}:50051"
     healthcheck:
@@ -88,6 +88,32 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+    # ENGINE_INSTANCE names this engine's key in redis.
+    environment:
+      # these two vars are the same, and need to be changed with router
+      ROUTER_REDIS_URL: redis://tradingengine-redis:6379
+      REDIS_URL: redis://tradingengine-redis:6379
+      ENGINE_INSTANCE: tradingengine-0
+    depends_on:
+      tradingengine-redis:
+        condition: service_healthy
+
+  # the trading engine's own Redis, like k8s/redis_tradingengine_deployment.yaml:
+  # append-only, so the state survives a Redis restart too
+  tradingengine-redis:
+    image: redis:7-alpine
+    container_name: tradingengine-redis
+    restart: unless-stopped
+    ports:
+      - "${TRADINGENGINE_REDIS_PORT:-6379}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - tradingengine_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   db:
     image: postgres:16-alpine
@@ -180,3 +206,4 @@ volumes:
   tigerbeetle_2_data:
   # shared with the Infisical stack (also declared in secret_managment/docker-compose.yaml)
   infisical_shared:
+  tradingengine_redis_data:
