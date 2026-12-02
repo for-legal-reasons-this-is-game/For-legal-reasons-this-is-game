@@ -7,6 +7,7 @@ import type { Market } from "../src/types/Market";
 import type { Order } from "../src/types/Order";
 import type { OrderPayload } from "../src/types/OrderPayload";
 import type { Side } from "../src/types/Side";
+import type { Ticker } from "../src/types/Ticker";
 import type { User } from "../src/types/User";
 
 export const API = "http://127.0.0.1:8000/api/v1";
@@ -15,7 +16,7 @@ export const API = "http://127.0.0.1:8000/api/v1";
 // running before they trust the backend on port 8000 (it could be the dev stack's).
 export const PG_CONTAINER = "frontend-e2e-postgres";
 
-type Method = "GET" | "POST" | "PATCH";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 // The status and the body as text, whatever the status
 export async function request(method: Method, path: string, body?: unknown) {
@@ -77,12 +78,47 @@ export const limitOrderPayload = (order: LimitOrder): OrderPayload => ({
 export const placeLimitOrder = (order: LimitOrder) =>
     api<Order>("POST", `/users/${order.userId}/orders`, limitOrderPayload(order));
 
-// A new market is "halted" until the engine confirms it (the backend retries)
+// A market's last trade price, as the API writes it ("63500.00"). It moves when a test's
+// order fills, so tests ask for it instead of remembering it.
+export async function lastPrice(symbol: string): Promise<string> {
+    const ticker = await api<Ticker>("GET", `/markets/${symbol}/ticker`);
+    if (!ticker.last_price) throw new Error(`${symbol} has no trades`);
+    return ticker.last_price;
+}
+
+// 202: the engine has the cancel, and the order is cancelled once the consumer records it
+export const cancelOrder = (userId: string, orderId: string) =>
+    api("DELETE", `/users/${userId}/orders/${orderId}`);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A new market is "halted" until the engine (the router, now) takes it; the backend retries
 export async function waitUntilTrading(symbol: string, seconds = 30) {
     for (let i = 0; i < seconds * 4; i++) {
         const market = await api<Market>("GET", `/markets/${symbol}`);
         if (market.status === "trading") return market;
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await pause(250);
     }
     throw new Error(`${symbol} didn't start trading within ${seconds} seconds`);
+}
+
+// What the engine does with an order reaches the backend through the consumer, a moment
+// after the request: waits until the order is as `wanted` says (its status and filled
+// amount, typically)
+export async function waitForOrder(
+    orderId: string,
+    what: string,
+    wanted: (order: Order) => boolean,
+    seconds = 20,
+) {
+    let order: Order | undefined;
+    for (let i = 0; i < seconds * 4; i++) {
+        order = await api<Order>("GET", `/orders/${orderId}`);
+        if (wanted(order)) return order;
+        await pause(250);
+    }
+    throw new Error(
+        `Order ${orderId} wasn't ${what} within ${seconds} seconds (status ${order?.status}, ` +
+            `${order?.filled_base_quantity} filled). Is its market's engine running?`,
+    );
 }

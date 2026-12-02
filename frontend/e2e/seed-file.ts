@@ -13,7 +13,7 @@ export type Seed = {
     users: { alice: SeededUser; bob: SeededUser; carol: SeededUser };
     // alice's orders (she has no others), by what the tests use them for
     orders: {
-        // buy 0.1 BTC at 63,500.00, 0.06 of it filled in three fills
+        // buy 0.1 BTC at 63,500.00, 0.06 of it filled by three of bob's sells at that price
         partlyFilled: string;
         // buy 0.05 BTC at 62,000.00, cancelled at her request
         cancelled: string;
@@ -26,8 +26,6 @@ export type Seed = {
     };
     // carol's filled buy behind two days of BTC-USD trades (bob sold), with hundreds of fills
     historyBuy: string;
-    // BTC-USD's last trade, as the API writes prices ("63665.96")
-    lastPrice: string;
 };
 
 export const readSeed = (): Seed => JSON.parse(readFileSync(SEED_FILE, "utf8"));

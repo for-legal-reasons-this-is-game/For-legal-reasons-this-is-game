@@ -125,7 +125,9 @@ function OrderListRow({
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <OrderStateBadge order={order} />
-                {cancellable && isOpen(order) && <CancelOrderButton />}
+                {cancellable && isOpen(order) && (
+                    <CancelOrderButton order={order} market={market} />
+                )}
             </div>
         </li>
     );
@@ -198,7 +200,7 @@ function OrderTableRow({
             </TableCell>
             {cancellable && (
                 <TableCell className="text-right">
-                    {isOpen(order) && <CancelOrderButton />}
+                    {isOpen(order) && <CancelOrderButton order={order} market={market} />}
                 </TableCell>
             )}
         </TableRow>

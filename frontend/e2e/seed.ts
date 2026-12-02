@@ -1,13 +1,13 @@
 // The test data, added by e2e/stack.sh once the backend is up. Node runs this TypeScript
 // file directly (since v22.18), so it only uses syntax Node can strip.
 //
-// Through the API: the ETH ledger (the backend makes USD, EUR and BTC itself), the BTC-USD
-// and ETH-USD markets, the users alice, bob and carol with BTC, USD and ETH accounts,
-// deposits for alice and bob, and orders that reach the engine. Then straight into
-// Postgres, what the backend's consumer would record but can't on this stack, because the
-// engine doesn't stream its events yet: two days of BTC-USD trades between a filled buy of
-// carol's and a filled sell of bob's, fills for one of alice's orders, and the states of the
-// others. SEED_FILE gets the IDs.
+// Through the API, with the trading engine and the event consumer doing the rest: the ETH
+// ledger (the backend makes USD, EUR and BTC itself), the BTC-USD and ETH-USD markets, the
+// users alice, bob and carol with BTC, USD and ETH accounts, deposits for alice and bob,
+// alice's orders in every state (three of bob's sells fill part of one, and she cancels
+// another) and a sell of bob's. Then straight into Postgres, because the engine can't trade
+// in the past: two days of BTC-USD trades between a buy of carol's and a sell of bob's.
+// SEED_FILE gets the IDs.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
@@ -17,12 +17,15 @@ import type { Side } from "../src/types/Side";
 import {
     PG_CONTAINER,
     api,
+    cancelOrder,
     createUser,
     deposit,
+    lastPrice,
     limitOrderPayload,
     openAccount,
     placeLimitOrder,
     request,
+    waitForOrder,
     waitUntilTrading,
     type LimitOrder,
 } from "./api.ts";
@@ -30,6 +33,8 @@ import { SEED_FILE, type Seed, type SeededUser } from "./seed-file.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+// the history ends before anything the engine trades now
+const START = Date.now() - (Date.now() % 1000);
 
 for (const [symbol, name, decimals] of [
     ["BTC", "Bitcoin", 8],
@@ -48,6 +53,7 @@ for (const [symbol, name, decimals] of [
     await api("PATCH", `/ledgers/${symbol}`, { enabled: true });
 }
 
+// e2e/stack.sh runs an engine for each of these
 const markets: MarketPayload[] = [
     {
         symbol: "BTC-USD",
@@ -115,13 +121,35 @@ const limitOrder = (
     price,
 });
 const place = async (order: LimitOrder) => (await placeLimitOrder(order)).order_id;
+const waiting = (orderId: string) =>
+    waitForOrder(orderId, "in the order book", (order) => order.status === "new");
 
-// None of these cross, so they all wait in the engine's order book
+// alice's buy of 0.1 BTC, 0.06 of it filled by three of bob's sells at her price
 const partlyFilled = await place(limitOrder(alice, "buy", "0.1000", "63500.00"));
+await waiting(partlyFilled);
+for (const quantity of ["0.0200", "0.0300", "0.0100"]) {
+    await place(limitOrder(bob, "sell", quantity, "63500.00"));
+}
+await waitForOrder(
+    partlyFilled,
+    "0.06 BTC filled",
+    (order) =>
+        order.status === "partially_filled" &&
+        Number(order.filled_base_quantity) === 0.06,
+);
+
+// alice's buy of 0.05 BTC, which she cancels
 const cancelled = await place(limitOrder(alice, "buy", "0.0500", "62000.00"));
+await waiting(cancelled);
+await cancelOrder(alice.id, cancelled);
+await waitForOrder(cancelled, "cancelled", (order) => order.status === "cancelled");
+
+// orders that wait in the book: none of them cross
 const openSell = await place(limitOrder(alice, "sell", "0.2500", "66000.00"));
 const ethBuy = await place(limitOrder(alice, "buy", "1.000", "3000.00", "ETH"));
 const bobSell = await place(limitOrder(bob, "sell", "0.0500", "67000.00"));
+for (const orderId of [openSell, ethBuy, bobSell]) await waiting(orderId);
+
 // More than alice's USD can hold for: the backend keeps it as rejected and answers 409
 // without a body, so it's found in her orders
 const tooBig = limitOrderPayload(limitOrder(alice, "buy", "50.0000", "63000.00"));
@@ -150,14 +178,13 @@ const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.lengt
 
 // A trade every 30 to 90 seconds over the last 4 hours, every 5 to 15 minutes before that,
 // over 2 days in all. Prices are in cents and amounts in satoshis (1e-8 BTC), as stored.
-const now = Date.now() - (Date.now() % 1000);
 const times: number[] = [];
-let time = now - 30_000;
-while (time > now - 4 * HOUR) {
+let time = START - 30_000;
+while (time > START - 4 * HOUR) {
     times.push(time);
     time -= between(30, 90) * 1000;
 }
-while (time > now - 48 * HOUR) {
+while (time > START - 48 * HOUR) {
     times.push(time);
     time -= between(5, 15) * MINUTE;
 }
@@ -182,30 +209,6 @@ const history: Fill[] = times.map((time) => {
         takerSide: pick([1, 2]),
     };
 });
-// alice's partly filled buy, against the history sell
-const fills: Fill[] = [
-    {
-        time: now - 40 * MINUTE,
-        price: 6_345_000,
-        base: 2_000_000,
-        quote: 126_900,
-        takerSide: 1,
-    },
-    {
-        time: now - 25 * MINUTE,
-        price: 6_350_000,
-        base: 3_000_000,
-        quote: 190_500,
-        takerSide: 2,
-    },
-    {
-        time: now - 5 * MINUTE,
-        price: 6_350_000,
-        base: 1_000_000,
-        quote: 63_500,
-        takerSide: 2,
-    },
-];
 
 const sum = (items: Fill[], key: "base" | "quote") =>
     items.reduce((a, f) => a + f[key], 0);
@@ -219,8 +222,8 @@ const historyBuy = randomUUID();
 const historySell = randomUUID();
 // A limit order that filled completely: a buy's limit is at least every fill's price, a
 // sell's at most
-const historyOrder = (orderId: string, user: SeededUser, side: 1 | 2, items: Fill[]) => {
-    const prices = items.map((fill) => fill.price);
+const historyOrder = (orderId: string, user: SeededUser, side: 1 | 2) => {
+    const prices = history.map((fill) => fill.price);
     const limit = side === 1 ? Math.max(...prices) : Math.min(...prices);
     return (
         "INSERT INTO orders (order_id, idempotency_key, command_id, user_id, market_id, " +
@@ -229,30 +232,22 @@ const historyOrder = (orderId: string, user: SeededUser, side: 1 | 2, items: Fil
         "filled_base_quantity, filled_quote_quantity, created_at) VALUES (" +
         `'${orderId}', '${randomUUID()}', '${randomUUID()}', '${user.id}', ${MARKET_ID}, ` +
         `'${user.accounts.BTC}', '${user.accounts.USD}', ${side}, 1, 1, ` +
-        `${sum(items, "base")}, ${limit}, 10, 30, 0, 'accepted', 3, ${sum(items, "base")}, ` +
-        `${sum(items, "quote")}, '${iso(times[0] - MINUTE)}');`
+        `${sum(history, "base")}, ${limit}, 10, 30, 0, 'accepted', 3, ` +
+        `${sum(history, "base")}, ${sum(history, "quote")}, '${iso(times[0] - MINUTE)}');`
     );
 };
-const trade = (buyOrder: string, fill: Fill) =>
+const trade = (fill: Fill) =>
     "INSERT INTO trades (trade_id, market_id, buyer_order_id, seller_order_id, price, " +
     "base_quantity, quote_quantity, buyer_fee, seller_fee, taker_side, engine_time) VALUES (" +
-    `'${randomUUID()}', ${MARKET_ID}, '${buyOrder}', '${historySell}', ${fill.price}, ` +
+    `'${randomUUID()}', ${MARKET_ID}, '${historyBuy}', '${historySell}', ${fill.price}, ` +
     `${fill.base}, ${fill.quote}, ${fee(fill, 1)}, ${fee(fill, 2)}, ${fill.takerSide}, ` +
     `'${iso(fill.time)}');`;
 
 const sql = [
     "BEGIN;",
-    historyOrder(historyBuy, carol, 1, history),
-    historyOrder(historySell, bob, 2, [...history, ...fills]),
-    ...history.map((fill) => trade(historyBuy, fill)),
-    ...fills.map((fill) => trade(orders.partlyFilled, fill)),
-    // the order states the consumer would record (1 new, 2 partly filled, 4 cancelled;
-    // cancel reason 1 is "at the user's request")
-    `UPDATE orders SET status = 2, filled_base_quantity = ${sum(fills, "base")}, ` +
-        `filled_quote_quantity = ${sum(fills, "quote")} WHERE order_id = '${orders.partlyFilled}';`,
-    `UPDATE orders SET status = 4, cancel_reason = 1 WHERE order_id = '${orders.cancelled}';`,
-    `UPDATE orders SET status = 1 WHERE order_id IN ` +
-        `('${orders.openSell}', '${orders.ethBuy}', '${bobSell}');`,
+    historyOrder(historyBuy, carol, 1),
+    historyOrder(historySell, bob, 2),
+    ...history.map(trade),
     "COMMIT;",
 ].join("\n");
 execFileSync(
@@ -261,17 +256,14 @@ execFileSync(
     { input: sql, stdio: ["pipe", "ignore", "inherit"] },
 );
 
-const seed: Seed = {
-    users: { alice, bob, carol },
-    orders,
-    historyBuy,
-    lastPrice: (history[history.length - 1].price / 100).toFixed(2),
-};
+const seed: Seed = { users: { alice, bob, carol }, orders, historyBuy };
 // written whole and then renamed, so the tests never read half a file
 const partial = new URL("./.stack/seed.json.partial", import.meta.url);
 writeFileSync(partial, JSON.stringify(seed, null, 2));
 renameSync(partial, SEED_FILE);
+// the last trade is one of bob's sells to alice, which the engine made just now
 console.log(
-    `e2e stack: added alice, bob and carol, ${history.length} BTC-USD trades over two ` +
-        `days (last price ${seed.lastPrice}) and alice's orders`,
+    `e2e stack: added alice, bob and carol, their orders (the engine filled and cancelled ` +
+        `some), and ${history.length} BTC-USD trades over two days (last price ` +
+        `${await lastPrice("BTC-USD")})`,
 );

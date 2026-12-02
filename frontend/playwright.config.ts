@@ -27,11 +27,10 @@ export default defineConfig({
         {
             name: "stack",
             command: "bash e2e/stack.sh",
+            // the backend answers before the test data is in: global-setup.ts waits for it
             url: "http://127.0.0.1:8000/api/v1/users",
-            // the backend answers before the test data is in
-            wait: { stdout: /e2e stack: ready/ },
             stdout: "pipe",
-            // the first build of the engine and the backend takes a few minutes
+            // the first build of the Rust code takes a few minutes
             timeout: 15 * 60_000,
             // a stack that's already running (npm run e2e:stack) is used as it is
             reuseExistingServer: true,

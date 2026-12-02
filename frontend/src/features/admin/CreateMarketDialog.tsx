@@ -24,10 +24,17 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { fromUnits, toUnits } from "@/lib/decimal";
-import { formatBps } from "@/lib/format";
+import { fromUnits } from "@/lib/decimal";
 import type { Ledger } from "@/types/Ledger";
 import type { MarketPayload } from "@/types/MarketPayload";
+import {
+    amountError,
+    feeError,
+    feeHint,
+    MAKER,
+    TAKER,
+    wholeNumber,
+} from "./market-rules";
 
 // Every field as typed; the numbers are parsed when the form is sent
 type Form = {
@@ -60,10 +67,6 @@ const EMPTY: Form = {
 // The symbol is the market's address ("/markets/BTC-USD"): capitals, digits, dashes
 const SYMBOL = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
 
-function wholeNumber(value: string): number | null {
-    return /^\d{1,6}$/.test(value.trim()) ? Number(value) : null;
-}
-
 // The price decimals the backend accepts for this pair: price + base - quote decimals
 // must be from 0 to 38 (that's how many digits it scales prices by), within 0 to 18.
 function priceDecimalsRange(base: Ledger, quote: Ledger): [number, number] {
@@ -71,19 +74,6 @@ function priceDecimalsRange(base: Ledger, quote: Ledger): [number, number] {
         Math.max(0, quote.decimals - base.decimals),
         Math.min(18, 38 - base.decimals + quote.decimals),
     ];
-}
-
-// An amount above 0 that fits `decimals`, or a message saying what's wrong
-function amountError(
-    value: string,
-    decimals: number,
-    required: string,
-): string | undefined {
-    if (!value.trim()) return required;
-    const units = toUnits(value, decimals);
-    if (units === null || units === 0n)
-        return `Enter an amount above 0, with at most ${decimals} decimals.`;
-    return undefined;
 }
 
 // The same checks as the backend's create_market, so most mistakes show at the field
@@ -129,17 +119,14 @@ function validate(
     if (priceDecimals !== null && form.price_step.trim())
         errors.price_step = amountError(form.price_step, priceDecimals, "");
 
-    for (const fee of ["maker_fee_bps", "taker_fee_bps"] as const) {
-        const bps = wholeNumber(form[fee]);
-        if (bps === null || bps > 10_000)
-            errors[fee] = "Enter whole basis points from 0 to 10,000.";
-    }
+    errors.maker_fee_bps = feeError(form.maker_fee_bps);
+    errors.taker_fee_bps = feeError(form.taker_fee_bps);
     return errors;
 }
 
 // Creates a market from two enabled ledgers. The backend asks the trading engine to set it
-// up: it's "trading" if the engine confirmed it in time, otherwise "halted" until the
-// backend's relay gets the engine's answer.
+// up, through the router: it's "trading" once the router has taken the request (at once,
+// normally), otherwise "halted" until the backend's relay gets through.
 export function CreateMarketDialog({ trigger }: { trigger: ReactNode }) {
     const [open, setOpen] = useState(false);
     const [form, setForm] = useState<Form>(EMPTY);
@@ -236,14 +223,6 @@ export function CreateMarketDialog({ trigger }: { trigger: ReactNode }) {
             taker_fee_bps: Number(form.taker_fee_bps),
         });
     }
-
-    // a fee's percentage under its field, once it's a valid number
-    const feeHint = (field: "maker_fee_bps" | "taker_fee_bps", who: string) => {
-        const bps = wholeNumber(form[field]);
-        return bps !== null && bps <= 10_000
-            ? `${formatBps(bps)} of each trade's value, paid by ${who}.`
-            : `Paid by ${who}. 1 basis point is 0.01%.`;
-    };
 
     const assetSelect = (field: "base" | "quote", label: string, hint: string) => (
         <div className="grid gap-1.5">
@@ -415,7 +394,7 @@ export function CreateMarketDialog({ trigger }: { trigger: ReactNode }) {
                             value={form.maker_fee_bps}
                             onChange={(value) => change("maker_fee_bps", value)}
                             error={errors.maker_fee_bps}
-                            hint={feeHint("maker_fee_bps", "the order that was waiting")}
+                            hint={feeHint(form.maker_fee_bps, MAKER)}
                         />
                         <DecimalField
                             id={`${id}-taker-fee`}
@@ -425,10 +404,7 @@ export function CreateMarketDialog({ trigger }: { trigger: ReactNode }) {
                             value={form.taker_fee_bps}
                             onChange={(value) => change("taker_fee_bps", value)}
                             error={errors.taker_fee_bps}
-                            hint={feeHint(
-                                "taker_fee_bps",
-                                "the order that traded on arrival",
-                            )}
+                            hint={feeHint(form.taker_fee_bps, TAKER)}
                         />
                     </fieldset>
 

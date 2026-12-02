@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { errorMessage } from "@/api";
 import { marketQueries } from "@/api/queries";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     Table,
@@ -15,6 +17,7 @@ import { MarketStatusBadge } from "@/features/market/MarketStatusBadge";
 import { formatBps, formatTrimmed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Market } from "@/types/Market";
+import { EditMarketDialog } from "./EditMarketDialog";
 
 const NUMBER = "text-right";
 // The columns a narrow table leaves out, by its own width (container queries, see
@@ -38,7 +41,7 @@ function Rule({ value, asset }: { value: string; asset: string }) {
     );
 }
 
-function MarketSetupRow({ market }: { market: Market }) {
+function MarketSetupRow({ market, onEdit }: { market: Market; onEdit: () => void }) {
     const navigate = useNavigate();
     const base = market.base_asset.symbol;
     const quote = market.quote_asset.symbol;
@@ -64,12 +67,6 @@ function MarketSetupRow({ market }: { market: Market }) {
             </TableCell>
             <TableCell>
                 <MarketStatusBadge status={market.status} />
-                {/* a new market is halted until the engine confirms it */}
-                {market.status === "halted" && (
-                    <div className="mt-1 text-xs text-muted-foreground">
-                        Waiting for the trading engine
-                    </div>
-                )}
             </TableCell>
             <TableCell className={cn(NUMBER, MINIMUMS)}>
                 <Rule value={market.min_base_quantity} asset={base} />
@@ -84,21 +81,32 @@ function MarketSetupRow({ market }: { market: Market }) {
                 <Rule value={market.price_step} asset={quote} />
             </TableCell>
             <TableCell className={cn(NUMBER, FEES)}>{fees(market)}</TableCell>
+            <TableCell className="text-right">
+                <Button
+                    variant="outline"
+                    size="xs"
+                    aria-label={`Edit ${market.symbol}`}
+                    onClick={(event) => {
+                        // the row opens the market when clicked
+                        event.stopPropagation();
+                        onEdit();
+                    }}>
+                    Edit
+                </Button>
+            </TableCell>
         </TableRow>
     );
 }
 
-// Every market with the rules its orders follow. Polled while a market waits for the
-// trading engine, so it turns to "Trading" by itself.
+// Every market with the rules its orders follow, and "Edit" to change its status, rules
+// or fees.
 export function MarketSetupTable() {
-    const markets = useQuery({
-        ...marketQueries.list(),
-        refetchInterval: (query) =>
-            query.state.data?.some((market) => market.status === "halted")
-                ? 5_000
-                : false,
-    });
-    const columns = ["", "", MINIMUMS, MINIMUMS, STEPS, STEPS, FEES];
+    const markets = useQuery(marketQueries.list());
+    // The market being edited. Its dialog sits outside the rows: a dialog's events bubble
+    // through React to the row (it's rendered elsewhere in the page, not in the row), and
+    // a click on a row opens its market.
+    const [editing, setEditing] = useState<Market | null>(null);
+    const columns = ["", "", MINIMUMS, MINIMUMS, STEPS, STEPS, FEES, ""];
 
     if (markets.isError) {
         return (
@@ -133,6 +141,9 @@ export function MarketSetupTable() {
                         <TableHead className={cn(NUMBER, FEES)}>
                             Fees (maker / taker)
                         </TableHead>
+                        <TableHead>
+                            <span className="sr-only">Actions</span>
+                        </TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -147,10 +158,22 @@ export function MarketSetupTable() {
                               </TableRow>
                           ))
                         : markets.data.map((market) => (
-                              <MarketSetupRow key={market.market_id} market={market} />
+                              <MarketSetupRow
+                                  key={market.market_id}
+                                  market={market}
+                                  onEdit={() => setEditing(market)}
+                              />
                           ))}
                 </TableBody>
             </Table>
+            {editing && (
+                // keyed, so another market starts from its own values
+                <EditMarketDialog
+                    key={editing.market_id}
+                    market={editing}
+                    onClose={() => setEditing(null)}
+                />
+            )}
         </div>
     );
 }

@@ -15,6 +15,7 @@ import type { TransferQuery } from "../types/TransferQuery";
 import type { TransferPage } from "../types/TransferPage";
 import type { Market } from "../types/Market";
 import type { MarketPayload } from "../types/MarketPayload";
+import type { MarketUpdatePayload } from "../types/MarketUpdatePayload";
 import type { Ticker } from "../types/Ticker";
 import type { Order } from "../types/Order";
 import type { OrderPayload } from "../types/OrderPayload";
@@ -58,6 +59,10 @@ export const api = {
             http.get<OrderPage>(`/users/${seg(userId)}/orders${toQueryString(query)}`),
         createOrder: (userId: string, payload: OrderPayload) =>
             http.post<Order>(`/users/${seg(userId)}/orders`, payload),
+        // 202 and no body: the engine has the cancel; the order shows as cancelled once
+        // the consumer records it (see features/order/follow-order.ts)
+        cancelOrder: (userId: string, orderId: string) =>
+            http.delete<void>(`/users/${seg(userId)}/orders/${seg(orderId)}`),
     },
     accounts: {
         get: (accountId: string) => http.get<Account>(`/accounts/${seg(accountId)}`),
@@ -85,6 +90,9 @@ export const api = {
         list: () => http.get<Market[]>("/markets"),
         get: (symbol: string) => http.get<Market>(`/markets/${seg(symbol)}`),
         create: (payload: MarketPayload) => http.post<Market>("/markets", payload),
+        // only the fields that aren't null change
+        update: (symbol: string, payload: MarketUpdatePayload) =>
+            http.patch<Market>(`/markets/${seg(symbol)}`, payload),
         ticker: (symbol: string) => http.get<Ticker>(`/markets/${seg(symbol)}/ticker`),
         orders: (symbol: string, query: MarketOrderQuery) =>
             http.get<OrderPage>(`/markets/${seg(symbol)}/orders${toQueryString(query)}`),

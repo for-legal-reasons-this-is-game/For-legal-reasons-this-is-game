@@ -78,3 +78,50 @@ test("create a market, which starts trading", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(symbol);
     await expect(page.getByText("No trades yet").first()).toBeVisible();
 });
+
+test("edit a market: halt it and change its taker fee", async ({ page, actAs, seed }) => {
+    // a market of its own, made through the API: a new ledger priced in USD
+    const base = newSymbol("E");
+    const symbol = `${base}-USD`;
+    await api("POST", "/ledgers", { symbol: base, name: `Test ${base}`, decimals: 6 });
+    await api("POST", "/markets", {
+        symbol,
+        base_ledger_symbol: base,
+        quote_ledger_symbol: "USD",
+        price_decimals: 2,
+        min_base_quantity: "1",
+        min_quote_quantity: "10",
+        quantity_step: null,
+        price_step: null,
+        maker_fee_bps: 10,
+        taker_fee_bps: 20,
+    });
+
+    await page.goto("/admin/markets");
+    await page.getByRole("button", { name: `Edit ${symbol}` }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${symbol}` });
+    // only what changed is sent, and nothing changed yet
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+        "Nothing to save yet: change a field first.",
+    );
+    await dialog.getByRole("combobox", { name: "Status" }).click();
+    await page.getByRole("option", { name: "Halted" }).click();
+    await expect(dialog).toContainText("No new orders.");
+    await dialog.getByLabel("Taker fee").fill("25");
+    await expect(dialog).toContainText("0.25% of each trade's value");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+        toasts(page).filter({ hasText: `${symbol}: status and taker fee changed.` }),
+    ).toBeVisible();
+    const row = page.getByRole("row", { name: new RegExp(symbol) });
+    await expect(row).toContainText("Halted");
+    await expect(row).toContainText("0.10% / 0.25%");
+
+    // the trade page's order form doesn't take orders now
+    await actAs(seed.users.alice);
+    await page.goto(`/markets/${symbol}`);
+    await expect(
+        page.getByText(`Trading in ${symbol} is halted. New orders aren't accepted.`),
+    ).toBeVisible();
+});

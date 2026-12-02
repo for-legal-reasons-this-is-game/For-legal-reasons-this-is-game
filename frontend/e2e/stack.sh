@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # A throwaway backend for the end-to-end tests (see "End-to-end tests" in README.md).
 #
-# Postgres, TigerBeetle and Redis run in containers; the trading engine and the backend are
-# built from this checkout and run natively; then e2e/seed.ts adds the test data. It prints
+# Postgres, TigerBeetle and Redis run in containers. Built from this checkout and run
+# natively: the router (it takes the backend's commands for the trading engine and queues
+# them in Redis, by market), one trading engine per market (each takes its market's commands
+# from Redis and streams what happens to the consumer), the event consumer (it records trades
+# and order states) and the backend. Then e2e/seed.ts adds the test data. It prints
 # "e2e stack: ready" and runs until it's stopped (Ctrl+C, or Playwright after the tests),
-# then removes the containers and stops both processes, so every run starts from an empty
+# then stops every process and removes the containers, so every run starts from an empty
 # database. Logs, and seed.json with the IDs of the test data, are in e2e/.stack/.
 #
-# The backend's port 8000 and the engine's 50051 are fixed in their code, so the dev stack
-# (compose.yaml) has to be stopped first. Written for macOS's bash 3.2.
+# The backend's port 8000 is fixed in its code, so the dev stack (compose.yaml) has to be
+# stopped first. Written for macOS's bash 3.2.
 set -euo pipefail
 
 FRONTEND="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,6 +29,13 @@ REDIS=frontend-e2e-redis
 PG_PORT=55433
 TB_PORT=3401
 REDIS_PORT=56380
+# The router's and the consumer's own ports (the engines' health port, 50051, isn't used)
+ROUTER_PORT=50053
+CONSUMER_PORT=50052
+# One engine per market e2e/seed.ts creates. The router queues a market's commands under
+# its symbol, and an engine takes those of its ENGINE_INSTANCE, so each is named after its
+# market. A market created by a test has no engine: its orders wait in Redis.
+MARKETS="BTC-USD ETH-USD"
 
 log() { echo "e2e stack: $*"; }
 fail() {
@@ -49,29 +59,31 @@ wait_until() {
 }
 
 docker info >/dev/null 2>&1 || fail "Docker isn't running. Start it and try again."
-for port in 8000 50051; do
+for port in 8000 $ROUTER_PORT $CONSUMER_PORT; do
     if port_open "$port"; then
         fail "port $port is in use. Stop what uses it (the dev stack: docker compose down) and try again."
     fi
 done
 
 mkdir -p "$STATE"
-rm -f "$STATE/seed.json"
+rm -f "$STATE/seed.json" "$STATE"/*.log
 
-log "building the trading engine and the backend (the first build takes a few minutes)"
-for crate in tradingengine backend; do
+log "building the router, the trading engine and the backend (the first build takes a few minutes)"
+for crate in trading_engine_router tradingengine backend; do
     if ! (cd "$ROOT/$crate" && cargo build --locked) >"$STATE/build-$crate.log" 2>&1; then
         tail -n 30 "$STATE/build-$crate.log" >&2
         fail "building $crate failed (the whole output is in e2e/.stack/build-$crate.log)"
     fi
 done
+# where cargo put a crate's binaries
+bin() { echo "${CARGO_TARGET_DIR:-$ROOT/$1/target}/debug/$2"; }
 
-ENGINE_PID=""
-BACKEND_PID=""
+# the processes started below, as "pid pid ..."
+PIDS=""
 stop() {
     trap - EXIT
-    if [ -n "$BACKEND_PID" ]; then kill "$BACKEND_PID" 2>/dev/null || true; fi
-    if [ -n "$ENGINE_PID" ]; then kill "$ENGINE_PID" 2>/dev/null || true; fi
+    local pid
+    for pid in $PIDS; do kill "$pid" 2>/dev/null || true; done
     docker rm -f "$PG" "$TB" "$REDIS" >/dev/null 2>&1 || true
     log "stopped"
 }
@@ -80,6 +92,17 @@ stop() {
 trap stop EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# start <name> <dir> <binary>: runs it in the background, its output in e2e/.stack/<name>.log
+start() {
+    (cd "$2" && exec "$3") >"$STATE/$1.log" 2>&1 &
+    PIDS="$PIDS $!"
+}
+# the last lines of a process's log, then stop
+failed() {
+    tail -n 30 "$STATE/$1.log" >&2
+    exit 1
+}
 
 # left over from a run that was killed before it could clean up
 docker rm -f "$PG" "$TB" "$REDIS" >/dev/null 2>&1 || true
@@ -105,37 +128,49 @@ wait_until TigerBeetle 60 tigerbeetle_listening
 export DATABASE_URL="postgres://postgres:e2e@127.0.0.1:$PG_PORT/postgres"
 export TB_CLUSTER_ID=0
 export TB_IP_ADRESSES="127.0.0.1:$TB_PORT"
-export ENGINE_URL=http://127.0.0.1:50051
+# Redis keeps the router's queues, the engines' state and the backend's own keys
 export REDIS_URL="redis://127.0.0.1:$REDIS_PORT"
-# for engine versions that keep their state in Redis and read commands from a Redis router
 export ROUTER_REDIS_URL="$REDIS_URL"
-export ENGINE_INSTANCE=e2e
+# the backend sends the engine's commands to the router
+export ENGINE_URL="http://127.0.0.1:$ROUTER_PORT"
+export CONSUMER_URL="http://127.0.0.1:$CONSUMER_PORT"
 
-log "starting the trading engine and the backend"
-(cd "$ROOT/tradingengine" && exec "${CARGO_TARGET_DIR:-target}/debug/tradingengine") \
-    >"$STATE/engine.log" 2>&1 &
-ENGINE_PID=$!
-if ! wait_until "The trading engine" 30 port_open 50051; then
-    tail -n 20 "$STATE/engine.log" >&2
-    exit 1
-fi
-(cd "$ROOT/backend" && exec "${CARGO_TARGET_DIR:-target}/debug/backend") \
-    >"$STATE/backend.log" 2>&1 &
-BACKEND_PID=$!
-if ! wait_until "The backend" 60 curl -fsS http://127.0.0.1:8000/api/v1/users; then
-    tail -n 30 "$STATE/backend.log" >&2
-    exit 1
-fi
+log "starting the router and the backend"
+LISTEN_ADDR="127.0.0.1:$ROUTER_PORT" start router "$ROOT/trading_engine_router" \
+    "$(bin trading_engine_router trading_engine_router)"
+wait_until "The router" 30 port_open "$ROUTER_PORT" || failed router
+# the backend creates the database's tables when it starts, which the consumer needs
+start backend "$ROOT/backend" "$(bin backend backend)"
+wait_until "The backend" 60 curl -fsS http://127.0.0.1:8000/api/v1/users || failed backend
+
+log "starting the event consumer and an engine for each of $MARKETS"
+LISTEN_ADDR="127.0.0.1:$CONSUMER_PORT" start consumer "$ROOT/backend" "$(bin backend consumer)"
+wait_until "The consumer" 30 port_open "$CONSUMER_PORT" || failed consumer
+ENGINES=""
+for market in $MARKETS; do
+    ENGINE_INSTANCE="$market" start "engine-$market" "$ROOT/tradingengine" \
+        "$(bin tradingengine tradingengine)"
+    ENGINES="$ENGINES $market:$!"
+done
+# an engine has no port to wait for (it takes its commands from Redis): check it stays up
+sleep 1
+for engine in $ENGINES; do
+    kill -0 "${engine#*:}" 2>/dev/null || failed "engine-${engine%%:*}"
+done
 
 log "adding the test data"
 node "$FRONTEND/e2e/seed.ts"
 log "ready: the backend is on http://127.0.0.1:8000 (stop with Ctrl+C)"
 
-# Stay up until stopped, or until the engine or the backend stops by itself. `wait` returns
-# as soon as a signal comes (a plain `sleep` would finish first, and bash would print
-# "Terminated" when the signal ends it).
-while kill -0 "$ENGINE_PID" 2>/dev/null && kill -0 "$BACKEND_PID" 2>/dev/null; do
+# Stay up until stopped, or until a process stops by itself. `wait` returns as soon as a
+# signal comes (a plain `sleep` would finish first, and bash would print "Terminated" when
+# the signal ends it).
+running() {
+    local pid
+    for pid in $PIDS; do kill -0 "$pid" 2>/dev/null || return 1; done
+}
+while running; do
     sleep 1 &
     wait $! || true
 done
-fail "the trading engine or the backend stopped (logs in e2e/.stack/)"
+fail "a process stopped by itself (logs in e2e/.stack/)"

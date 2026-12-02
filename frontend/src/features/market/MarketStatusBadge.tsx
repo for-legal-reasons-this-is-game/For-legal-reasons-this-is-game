@@ -1,12 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { MarketStatus } from "@/types/MarketStatus";
-
-const LABELS: Record<MarketStatus, string> = {
-    trading: "Trading",
-    cancel_only: "Cancel only",
-    halted: "Halted",
-};
+import { MARKET_STATUS_LABELS } from "./market-status";
 
 // A muted badge; the small dot carries the state (green when orders can be placed).
 export function MarketStatusBadge({ status }: { status: MarketStatus }) {
@@ -19,7 +14,7 @@ export function MarketStatusBadge({ status }: { status: MarketStatus }) {
                     status === "trading" ? "bg-gain" : "bg-muted-foreground",
                 )}
             />
-            {LABELS[status]}
+            {MARKET_STATUS_LABELS[status]}
         </Badge>
     );
 }

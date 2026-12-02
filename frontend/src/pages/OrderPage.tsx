@@ -97,7 +97,13 @@ function OrderView({ order }: { order: Order }) {
                 actions={
                     <>
                         <OrderStateBadge order={order} />
-                        {mine && isOpen(order) && <CancelOrderButton size="default" />}
+                        {mine && isOpen(order) && (
+                            <CancelOrderButton
+                                order={order}
+                                market={market}
+                                size="default"
+                            />
+                        )}
                     </>
                 }
             />

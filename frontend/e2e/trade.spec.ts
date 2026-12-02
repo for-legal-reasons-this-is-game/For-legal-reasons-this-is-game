@@ -1,8 +1,9 @@
 // The trade page: BTC-USD's price, chart and trades, and real orders placed through the
-// order form (they reach the trading engine). The test data's order book has sells at
-// 66,000.00 (alice) and 67,000.00 (bob) and buys at 63,500.00 and 62,000.00 (alice), so a
-// buy at 50,000.00 or a sell at 90,000.00 waits in the book.
-import { placeLimitOrder } from "./api.ts";
+// order form. They go through the router to the trading engine, and what the engine does
+// comes back through the event consumer a moment later. The test data's order book has
+// sells at 66,000.00 (alice) and 67,000.00 (bob) and a buy at 63,500.00 (alice), so a buy
+// at 50,000.00 or a sell at 90,000.00 waits in the book.
+import { lastPrice, placeLimitOrder } from "./api.ts";
 import { createTrader, expect, formatPrice, test, toasts } from "./fixtures.ts";
 
 test.describe("as alice", () => {
@@ -10,9 +11,9 @@ test.describe("as alice", () => {
         await actAs(seed.users.alice);
     });
 
-    test("the price header, chart and recent trades", async ({ page, seed }) => {
+    test("the price header, chart and recent trades", async ({ page }) => {
+        const price = formatPrice(await lastPrice("BTC-USD"));
         await page.goto("/markets/BTC-USD");
-        const price = formatPrice(seed.lastPrice);
         // the browser tab starts with the price, for a glance from another tab
         await expect(page).toHaveTitle(
             `${price} BTC-USD - For legal reasons this is game`,
@@ -37,21 +38,14 @@ test.describe("as alice", () => {
         await expect(trades.getByRole("row").nth(1)).toContainText(price);
     });
 
-    test("the market's orders and her own", async ({ page }) => {
+    test("her orders in the market", async ({ page }) => {
         await page.goto("/markets/BTC-USD");
         const activity = page.getByRole("region", { name: "Trades and orders" });
-        await activity.getByRole("tab", { name: "All orders" }).click();
-        // The test data's open orders, without the ones other tests placed: those have no
-        // status yet (it comes from the engine's events, which this stack doesn't get)
-        await activity.getByRole("combobox", { name: "Order status" }).click();
-        await page.getByRole("option", { name: "New", exact: true }).click();
-        const all = activity.getByRole("tabpanel");
-        await expect(all).toContainText("66,000.00");
-        await expect(all).toContainText("67,000.00");
         await activity.getByRole("tab", { name: "My orders" }).click();
         const mine = activity.getByRole("tabpanel");
         await expect(mine).toContainText("66,000.00");
         await expect(mine).toContainText("Partly filled");
+        // bob's sell is the market's, not hers
         await expect(mine).not.toContainText("67,000.00");
     });
 
@@ -63,7 +57,7 @@ test.describe("as alice", () => {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("ETH-USD");
     });
 
-    test("the order form checks the order before sending it", async ({ page, seed }) => {
+    test("the order form checks the order before sending it", async ({ page }) => {
         await page.goto("/markets/BTC-USD");
         const ticket = page.getByRole("complementary");
         const price = ticket.getByRole("textbox", { name: "Price" });
@@ -94,7 +88,7 @@ test.describe("as alice", () => {
         ).toBeVisible();
 
         await ticket.getByRole("button", { name: "Use last price" }).click();
-        await expect(price).toHaveValue(seed.lastPrice);
+        await expect(price).toHaveValue(await lastPrice("BTC-USD"));
     });
 
     test("order types the engine doesn't take yet are marked", async ({ page }) => {
@@ -136,6 +130,12 @@ test.describe("as a new trader", () => {
         const activity = page.getByRole("region", { name: "Trades and orders" });
         await activity.getByRole("tab", { name: "My orders" }).click();
         await expect(activity.getByRole("tabpanel")).toContainText("50,000.00");
+        // the market's orders show it too, newest first (the tests' resting buys are all
+        // at 50,000.00, so another test's can be on top)
+        await activity.getByRole("tab", { name: "All orders" }).click();
+        await expect(
+            activity.getByRole("tabpanel").getByRole("row").nth(1),
+        ).toContainText("50,000.00");
 
         await toast.getByRole("button", { name: "View order" }).click();
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -175,12 +175,50 @@ test.describe("as a new trader", () => {
         await ticket.getByRole("textbox", { name: "Price" }).fill("65000");
         await ticket.getByRole("textbox", { name: "Amount" }).fill("0.01");
         await ticket.getByRole("button", { name: "Place buy order" }).click();
-        // the engine's answer, in the reply
+        // The reply only says the engine has the order, so the toast says "placed" first.
+        // It changes once the consumer has recorded the trade with the seller.
         const toast = toasts(page);
-        await expect(toast).toContainText("Buy order filled");
+        await expect(toast).toContainText("Buy order filled", { timeout: 15_000 });
         await expect(toast).toContainText("0.01 BTC for 650.00 USD");
-        // held for it: 650.00 and the most its fee can be (0.3%)
-        await expect(ticket).toContainText("9,348.05 USD available.");
+        // 650.00 paid. The engine charges no fees until after the evaluation
+        // (tradingengine/src/events.rs), so the room held for the taker's 0.3% came back;
+        // with the fee it would be 9,348.05.
+        await expect(ticket).toContainText("9,350.00 USD available.");
+        // the trade is the market's last one now, and the order is filled
+        const header = page.locator("header", {
+            has: page.getByRole("heading", { name: "BTC-USD" }),
+        });
+        await expect(header).toContainText("65,000.00");
+        const activity = page.getByRole("region", { name: "Trades and orders" });
+        await expect(activity.getByRole("row").nth(1)).toContainText("65,000.00");
+        await activity.getByRole("tab", { name: "My orders" }).click();
+        await expect(activity.getByRole("tabpanel")).toContainText("Filled");
+    });
+
+    test("an order that waits in the book can be cancelled", async ({ page, trader }) => {
+        await placeLimitOrder({
+            userId: trader.id,
+            market: "BTC-USD",
+            baseAccountId: trader.accounts.BTC,
+            quoteAccountId: trader.accounts.USD,
+            side: "buy",
+            quantity: "0.01",
+            price: "50000",
+        });
+        await page.goto("/markets/BTC-USD");
+        const ticket = page.getByRole("complementary");
+        await expect(ticket).toContainText("9,498.50 USD available.");
+        const activity = page.getByRole("region", { name: "Trades and orders" });
+        await activity.getByRole("tab", { name: "My orders" }).click();
+        const mine = activity.getByRole("tabpanel");
+        await mine.getByRole("button", { name: "Cancel order" }).click();
+        // the engine cancels it, and the consumer records that and returns what it held
+        await expect(toasts(page).filter({ hasText: "Order cancelled" })).toBeVisible({
+            timeout: 15_000,
+        });
+        await expect(mine).toContainText("Cancelled");
+        await expect(mine.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+        await expect(ticket).toContainText("10,000.00 USD available.");
     });
 
     test("an order the accounts can't pay for is rejected", async ({ page }) => {

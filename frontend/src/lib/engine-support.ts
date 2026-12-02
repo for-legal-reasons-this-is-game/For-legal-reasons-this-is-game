@@ -13,6 +13,6 @@ export const ENGINE_SUPPORTS: { orderTypes: OrderType[]; timeInForce: TimeInForc
     timeInForce: ["gtc"],
 };
 
-// Not a flag, because it needs code as well: cancelling orders. The engine's CancelOrder is
-// planned before the evaluation, but the backend has no cancel route yet, so
-// features/order/CancelOrderButton.tsx shows a disabled "Cancel" until it has one.
+// Cancelling orders works since the backend's cancel route arrived (end of November 2026):
+// features/order/CancelOrderButton.tsx. Modifying orders and cancelling all of them at once
+// come after the evaluation; the UI doesn't offer them.

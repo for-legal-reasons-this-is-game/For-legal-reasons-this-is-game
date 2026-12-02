@@ -45,6 +45,7 @@ import {
     TRIGGER_DIRECTION_LABELS,
 } from "./labels";
 import { describe } from "./describe";
+import { followOrder, refreshAfterOrderChange } from "./follow-order";
 
 // The order form of the trade page, for one market and the acting user.
 
@@ -88,10 +89,12 @@ const ORDER_ERRORS = {
     503: "The trading engine rejected the order.",
 };
 
-// The toast after placing an order. The reply carries the engine's immediate answer
-// (status and fills after its first matching attempt), so the toast can say right away
-// whether the order traded. Later changes arrive through the engine's events.
-function placedToast(
+// The toast about an order the user just placed. Since the router sits in front of the
+// trading engine, the backend's reply only says the engine has the order; what the engine
+// did comes a moment later through the event consumer, and the same toast is updated then
+// (see `follow` below): filled, partly filled or cancelled. An order that waits in the
+// book stays "placed".
+function orderToast(
     order: Order,
     market: Market,
 ): { title: string; description: string } {
@@ -116,7 +119,7 @@ function placedToast(
                     : describe(order, market),
             };
         default:
-            // 201/200 with status "new": resting in the book. 202 (not accepted yet): the
+            // no status yet, or "new" (waiting in the book). 202 (not accepted yet): the
             // backend saved it and keeps sending it to the engine.
             return {
                 title: `${what} placed`,
@@ -379,6 +382,36 @@ export function OrderTicket({
 
     const queryClient = useQueryClient();
     const navigate = useNavigate();
+
+    // After placing: what the engine did with the order, once the event consumer has it
+    // (follow-order.ts). Filled, partly filled or cancelled updates the toast; waiting in
+    // the book leaves it as it is. No word from the engine in 10 seconds is said too (the
+    // market's engine may not be running).
+    async function follow(
+        order: Order,
+        id: string | number,
+        action: { label: string; onClick: () => void },
+    ) {
+        const { order: last, done } = await followOrder(
+            queryClient,
+            order,
+            (current) => {
+                if (current.status === null || current.status === "new") return false;
+                const { title, description } = orderToast(current, market);
+                toast.success(title, { id, description, action });
+                return true;
+            },
+            10,
+        );
+        if (!done && last.status === null && last.submission === "accepted") {
+            toast(orderToast(last, market).title, {
+                id,
+                description: `${describe(last, market)}. The trading engine hasn't confirmed it yet; your orders show it once it does.`,
+                action,
+            });
+        }
+    }
+
     const placeOrder = useMutation({
         mutationFn: (payload: OrderPayload) => api.users.createOrder(userID, payload),
         onSuccess: (order) => {
@@ -386,23 +419,18 @@ export function OrderTicket({
             setSubmittedAt(null);
             // a fresh amount for the next order, so a second click can't repeat this one
             setForm((prev) => ({ ...prev, quantity: "" }));
-            const { title, description } = placedToast(order, market);
-            toast.success(title, {
-                description,
-                action: {
-                    label: "View order",
-                    onClick: () => navigate(`/orders/${order.order_id}`),
-                },
-            });
+            const viewOrder = {
+                label: "View order",
+                onClick: () => navigate(`/orders/${order.order_id}`),
+            };
+            // one toast per order; its id lets `follow` update it
+            const { title, description } = orderToast(order, market);
+            const id = toast.success(title, { description, action: viewOrder });
             onPlaced?.();
             // placing an order moves funds into its hold account (positions and transfers
             // change) and adds it to the user's and the market's orders
-            return Promise.all([
-                queryClient.invalidateQueries({ queryKey: ["users", userID, "orders"] }),
-                queryClient.invalidateQueries({ queryKey: ["markets", market.symbol] }),
-                queryClient.invalidateQueries({ queryKey: ["position"] }),
-                queryClient.invalidateQueries({ queryKey: ["transfers"] }),
-            ]);
+            refreshAfterOrderChange(queryClient, order);
+            void follow(order, id, viewOrder);
         },
         onError: (error) => {
             // no answer from the backend: it may or may not have saved the order

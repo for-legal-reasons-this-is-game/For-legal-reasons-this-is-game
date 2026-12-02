@@ -26,22 +26,24 @@ The app runs on http://localhost:5173 and sends `/api` to the backend on localho
 
 ## End-to-end tests
 
-The Playwright tests in `e2e/` click through the app in Chrome against the real backend and
-trading engine: every page, placing orders (a buy that waits in the book, one that fills, one
-the money doesn't cover), the order form's checks, deposits, closing an account, users, the
-admin forms, phone layouts, the theme, and what the app says when something is missing or
-the server can't be reached.
+The Playwright tests in `e2e/` click through the app in Chrome against the real backend,
+router, trading engines and event consumer: every page, placing orders (a buy that waits in
+the book, one that fills, one the money doesn't cover), cancelling them, the order form's
+checks, deposits, closing an account, users, the admin forms (editing a market too), phone
+layouts, the theme, and what the app says when something is missing or the server can't be
+reached.
 
 ### What they need
 
 - **Docker**, running. The tests start their own Postgres, TigerBeetle and Redis containers.
-- **Rust**: the backend and the trading engine are built from this checkout.
+- **Rust**: the backend (with the event consumer), the router and the trading engine are
+  built from this checkout.
 - **Node** 22.18 or newer (it runs the test data script, `e2e/seed.ts`, as TypeScript).
 - **Google Chrome**. Playwright starts it with a fresh profile, so yours isn't touched.
   Without Chrome, download Playwright's own browser once (about 290 MB) and use it instead:
   `npx playwright install chromium`, then `PW_BROWSER=chromium npm run test:e2e`.
-- **Ports 8000 and 50051 free**: the backend and the engine can't use others, so stop the
-  dev stack first (`docker compose down`).
+- **Ports 8000, 50052 and 50053 free** (the backend, the consumer and the router). The
+  backend can't use another port, so stop the dev stack first (`docker compose down`).
 
 ### Run them
 
@@ -49,12 +51,13 @@ the server can't be reached.
 npm run test:e2e
 ```
 
-This type-checks the tests, then Playwright starts the test stack (`e2e/stack.sh`: it builds
-the engine and the backend, starts the containers, runs both, and adds the test data), builds
-the app and serves it on port 4180, runs the tests (several files at once), and stops
-everything again. The first run builds the Rust code, which takes a few minutes; after that a
-run takes about 40 seconds. A test that fails runs once more, and the report calls it "flaky"
-if it passes then.
+This type-checks the tests, then Playwright starts the test stack, builds the app and serves
+it on port 4180, runs the tests (several files at once), and stops everything again. The
+test stack (`e2e/stack.sh`) builds the Rust code, starts the containers, then the router,
+the backend, the event consumer and one trading engine per market (BTC-USD and ETH-USD), and
+adds the test data. The first run builds the Rust code, which takes a few minutes; after
+that a run takes about 40 seconds. A test that fails runs once more, and the report calls it
+"flaky" if it passes then.
 
 ### When a test fails
 
@@ -84,17 +87,23 @@ npx playwright test e2e/trade.spec.ts --headed
 npx playwright test --ui
 ```
 
-The stack's data keeps what earlier runs added (users, orders, ledgers), so a test mustn't
-count on being the first. Ctrl+C stops the stack and removes its containers.
+The stack's data keeps what earlier runs added (users, orders, ledgers, trades), so a test
+mustn't count on being the first: a fill in one test moves the last price for the others.
+Ctrl+C stops the stack and removes its containers.
 
 ### The test data
 
 `e2e/seed.ts` adds, through the API: the BTC-USD and ETH-USD markets, the users alice, bob
-and carol, their accounts and deposits, and a few orders that wait in the engine's order
-book (sells at 66,000.00 and 67,000.00, buys at 63,500.00 and 62,000.00). The backend's
-consumer, which records trades and order states, can't run on this stack yet (the engine
-doesn't stream its events), so two days of BTC-USD trades and the states of alice's orders
-go straight into Postgres. What it made is in `e2e/.stack/seed.json`.
+and carol, their accounts and deposits, and alice's orders in every state. The engine and the
+consumer do the rest: three of bob's sells fill part of her buy at 63,500.00, she cancels
+another, and sells at 66,000.00 (hers) and 67,000.00 (bob's) wait in the book. The engine
+can't trade in the past, so two days of BTC-USD history go straight into Postgres. What it
+made is in `e2e/.stack/seed.json`.
+
+Two things the tests rely on: what the engine does with an order reaches the backend a moment
+after the request (the app follows the order for a few seconds, see
+`src/features/order/follow-order.ts`), and the engine charges no fees until after the
+evaluation (`tradingengine/src/events.rs`).
 
 ### How the tests are written
 

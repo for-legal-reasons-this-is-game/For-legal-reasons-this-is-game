@@ -183,28 +183,46 @@ There's no candles endpoint, so candles are built in the browser from
 group by interval into OHLC + volume, refetch every 5 s. A backend candles endpoint (or the
 engine's market-data stream) would replace this later.
 
-## Backend dependencies and limits (Nov 2026)
+## Backend dependencies and limits (Nov 2026, updated 2026-12-02)
 
 **Scope until the evaluation** (from the user, 2026-11-23, corrected 2026-11-25): of the
 engine's seven RPCs (`proto/service.proto`), the backend implements `SetMarket`, `PlaceOrder`,
 `CancelOrder`, `SubscribeEvents` and `SubscribeMarketData` before the evaluation. `ModifyOrder`,
-`CancelOrders` and order types other than GTC limit come after it. For the UI that means:
-- Trades, fills, order statuses and settlement work at the evaluation (the consumer runs on
-  `SubscribeEvents`), so the trade page fills up as people trade. Until then, development
-  stacks use seeded trades.
-- The reply to `POST /users/{id}/orders` carries the engine's immediate status and fills; the
-  toast shows them ("Buy order filled"). Stored orders get theirs from the consumer.
-- `SubscribeMarketData` is an order book feed (`BookSnapshot`, `BookDelta` in
-  `proto/events.proto`). An order book panel can come once the backend exposes it (open
-  question 3).
-- Cancelling works once the backend has a cancel route. On 2026-11-25 there's none yet
-  (`backend/src/service.rs` has the client call). `POST /markets` does call `SetMarket`
-  (`advance_market`): 201 with "trading" when the engine confirms in time, otherwise 202 with
-  "halted" while the relay keeps asking (checked on 2026-11-25; an earlier note here said it
-  didn't).
-- **Closing an account with open orders calls `CancelOrders`** (`close_account` in
-  `backend/src/v1.rs`), which comes after the evaluation: until then, such a close fails
-  (502). Accounts without open orders close fine.
+`CancelOrders` and order types other than GTC limit come after it. (`SubscribeEvents` became
+the engines streaming to the consumer, below.)
+
+**How orders reach the engine** (main since the end of November 2026, merged into this branch
+on 2026-12-02): the backend sends `SetMarket`, `PlaceOrder` and `CancelOrder` to the
+**router** (`trading_engine_router`), which queues them in Redis by market and answers right
+away. One **engine per market** takes its market's queue (its `ENGINE_INSTANCE` is the
+market's symbol; KEDA starts them in Kubernetes) and streams what happens to the **event
+consumer** (`PublishEvents` in `proto/consumer.proto`), which records trades and order states
+and moves the money. For the UI that means:
+- The reply to `POST /users/{id}/orders` only says the engine has the order: "accepted", no
+  status or fills. What the engine did comes a moment later through the consumer, so
+  `features/order/follow-order.ts` asks for the order every second for a few seconds and the
+  toast changes ("Buy order placed" to "Buy order filled"). The engine already writes its
+  answer to the command's `reply_to` in Redis, but the router doesn't read it yet; when it
+  does, the toast says it at once (`orderToast` handles every status).
+- `POST /markets` answers "trading" at once (the router queues `SetMarket`); 202 "halted" only
+  happens when the router doesn't answer.
+- **Cancelling** (`DELETE /users/{user_id}/orders/{order_id}`, `cancel_order`): 202 when sent,
+  409 when the order has ended or wasn't accepted, 403 for someone else's order, 404, and
+  502/503/504 when the engine's side fails. The order shows as cancelled once the consumer
+  records it, and the consumer then returns what was held.
+- **Editing a market** (`PATCH /markets/{symbol}`, `update_market`): status, minimums, steps
+  and fees, only what's sent; 409 for a status change while the engine hasn't confirmed the
+  market. Only "trading" takes new orders (`create_order`); cancelling works in every status.
+  The engine isn't told about a change.
+- **The engine charges no fees until after the evaluation** (`tradingengine/src/events.rs`
+  sends 0). The order form still holds room for the market's rates ("Fee, up to 0.3%"), the
+  consumer returns what's left when the order ends, and each fill shows its real fee.
+- `SubscribeMarketData` (the order book feed) isn't served by the router yet, so there's still
+  no order book panel (open question 3).
+- **Closing an account with open orders calls `CancelOrders`**, which the router doesn't
+  implement yet: such a close fails (502). Accounts without open orders close fine.
+- `compose.yaml` on main has no router or consumer, and its engine isn't named after a
+  market, so orders don't trade on the dev stack; the e2e stack (`e2e/stack.sh`) runs them.
 - How the UI shows the rest: decision 7.
 
 These shape the UI. Ask Alvaro/Mehras where needed:
@@ -213,16 +231,11 @@ These shape the UI. Ask Alvaro/Mehras where needed:
 - **The engine only accepts GTC limit orders** (`tradingengine/src/place.rs`). Keep the other
   order types in the form behind one flag (`ENGINE_SUPPORTS`), shown as "not available yet",
   easy to switch on.
-- **The consumer can't run** until the engine implements `SubscribeEvents` (planned before the
-  evaluation). Until then, there are no trades on a real stack, so the chart and ticker are
-  empty and stored orders have no status or fills. Development and tests use seeded trades.
 - **The API doesn't say whether an account is closed.** Closing sets a flag in TigerBeetle
   only; accounts and positions report "active" or "processing". The account page offers both
   close and reopen (both are safe to repeat), and the badge can't show "Closed" (open
   question 4).
-- **No cancel route** in the backend yet. Cancel is in scope for the evaluation, so the UI gets
-  a "Cancel order" action (follow-up below), wired when the route exists. Modify comes after
-  the evaluation.
+- **Modifying orders** comes after the evaluation; the UI doesn't offer it.
 - **Errors are bare status codes.** A 400 can't say "unsupported order type". Messages stay
   per-status (see `errorMessage` overrides).
 
@@ -339,8 +352,8 @@ answered yes).
 
 ## Open questions (defaults apply if not answered)
 
-1. **Cancel route** (Alvaro): method, path and answer of the backend's cancel endpoint.
-   Default: the button shows "not available yet" until the route is merged.
+1. ~~Cancel route~~: answered on main by 2026-12-02, `DELETE /users/{user_id}/orders/{order_id}`
+   (202, then the consumer records the cancel). Wired in `CancelOrderButton`.
 2. ~~Trade history during the evaluation~~: answered 2026-11-25, `SubscribeEvents` and
    `SubscribeMarketData` are in scope.
 3. **Order book** (Alvaro): will the backend expose the engine's market data (a REST snapshot,
@@ -352,6 +365,15 @@ answered yes).
    (it owns the fee and source accounts), and the API doesn't say which user that is
    (`is_system` isn't in `User`). Could `list_users` leave it out? Default: it's listed like
    everyone, in the users page and the top bar's menu.
+6. **The engine's answer through the router** (Mehras, Alvaro): will the router read the
+   engines' answers (`reply_to`), so `POST /users/{id}/orders` says "filled" or "rejected"
+   again? An order the engine rejects (a bad price, say) now looks accepted and never gets a
+   status. Default: the app follows each new order for 10 seconds and says when the engine
+   hasn't confirmed it.
+7. **Login** (Alvaro): the `oauth` branch (2026-11-29, not merged) adds sessions, `/me` with a
+   role (user or admin) and a login gate written against the old frontend files, which this
+   branch deleted. Default: when it's merged, the login replaces the acting-user switcher and
+   the admin pages need the admin role.
 
 ## Decisions
 
@@ -452,7 +474,8 @@ Things decided or learned while building, which the next phases rely on:
   Enter reopens a select. Dialogs inside forms or clickable rows stop their events
   (`stopPropagation`), see "Portals and forms".
 - **Disabled buttons with a reason:** a disabled button gets no hover or focus, so its tooltip
-  hangs on a focusable wrapper with `role="button"` and `aria-disabled` (`CancelOrderButton`).
+  has to hang on a focusable wrapper with `role="button"` and `aria-disabled` (the disabled
+  Cancel did this until the cancel route arrived on 2026-12-02).
 - **Phones:** wide tables drop secondary columns and move the essentials into the first cell;
   a footer row uses one cell per column, not `colSpan`. Since phase 5 they do it by their
   own width, not the screen's (Tailwind container queries: `@container` on the box, then
@@ -498,8 +521,20 @@ Things decided or learned while building, which the next phases rely on:
 - **Page grids:** a grid that turns into two columns on wide screens needs `grid-cols-1`
   below that, or a wide table inside widens the whole page on phones (its implicit column
   grows to the table's width).
-- **Admin market list** polls every 5 s while a market is "halted" (waiting for the engine),
-  with its own `refetchInterval` on the shared `["markets"]` key.
+- **Admin market list:** "Halted" no longer means "waiting for the engine" (an admin can halt
+  a market, and the router confirms new ones at once), so the list stopped polling while one
+  is halted and the "Waiting for the trading engine" note under the badge is gone (2026-12-02).
+- **After an order request (2026-12-02):** `features/order/follow-order.ts` asks for the order
+  every second (10 s after placing, 20 s after cancelling) and refreshes what depends on it.
+  The order form's toast and the Cancel button's toast each keep one toast per order and
+  update it by its id. A cancel's mutation stays pending while it follows the order, and
+  `useMutationState` tells every Cancel button for that order (list and order page).
+- **Editing a market:** `features/admin/EditMarketDialog.tsx` sends only the fields that
+  changed (amounts compared in units, so "0.10" and "0.1" are the same) and says so instead of
+  sending nothing (the backend answers 400 to an empty change). The create and edit dialogs
+  share their checks (`features/admin/market-rules.ts`); the status names and what they mean
+  are in `features/market/market-status.ts`. The dialog is rendered outside the table's
+  clickable rows, because a dialog's events bubble through React to the row.
 - **npm audit** reports 13 findings, all in build tools (ESLint, typescript-eslint, the shadcn
   CLI and its `zod`), none in the code the browser runs. Don't run `npm audit fix` blindly:
   it changes dependency versions. Still 13 after adding Playwright (phase 6).
@@ -620,3 +655,15 @@ Things decided or learned while building, which the next phases rely on:
   and the frontend README was still Vite's template. Two of phase 5's test containers
   (`cc-test-tb`, `cc-test-pg`) had been left behind and were removed. All six phases are
   done; open questions 1, 3, 4 and 5 are still for Alvaro.
+- 2026-12-02: the backend changed on main, merged into this branch (no conflicts: this branch
+  only touches `frontend/`). The router now sits between the backend and one engine per market,
+  and the engines stream their events to the consumer, so trades and order states are real.
+  Frontend: "Cancel" works (`DELETE /users/{id}/orders/{order_id}`), with one toast from
+  "Cancelling" to "Order cancelled"; the order form's toast changes from "placed" to "filled"
+  when the consumer records it, because the reply doesn't carry the engine's answer any more;
+  admins can edit a market's status, order rules and fees (`PATCH /markets/{symbol}`); "Halted"
+  no longer says "waiting for the engine". The e2e stack runs the router, an engine per market
+  and the consumer; the seed makes real fills and a real cancel; new tests for cancelling (trade
+  page and order page) and editing a market: 38 tests, all passing, three runs in a row on one
+  stack too. Found: the engine charges no fees until after the evaluation (`events.rs`), and the
+  `oauth` branch will need porting into this frontend (open questions 6 and 7).
