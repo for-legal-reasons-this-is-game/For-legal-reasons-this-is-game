@@ -1,0 +1,118 @@
+name: frontend
+
+# The frontend's checks, and its end-to-end tests: Playwright clicks through the app in Chrome
+# against a backend, router, trading engines and event consumer built from the same commit
+# (frontend/e2e/stack.sh, see "End-to-end tests" in frontend/README.md). They run for changes
+# to that Rust code too, since a change there can break the app without touching frontend/.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "tradingengine/**"
+      - "trading_engine_router/**"
+      - "proto/**"
+      - ".github/workflows/frontend.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "tradingengine/**"
+      - "trading_engine_router/**"
+      - "proto/**"
+      - ".github/workflows/frontend.yaml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: lint, types and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      # the Node the frontend's Dockerfile builds with
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: install packages
+        run: npm ci
+      - name: lint
+        run: npm run lint
+      # type-checks the app (tsc -b), then builds it as the Dockerfile does
+      - name: build
+        run: npm run build
+      - name: type-check the end-to-end tests
+        run: npx tsc -p e2e
+
+  e2e:
+    name: end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Rust builds without debug info: faster, and a smaller cache. The stack's own build
+      # (below) sees the same setting, so it doesn't build again.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # The runner's own toolchain, as in k8s_integration.yaml (proto/build.rs needs protoc).
+      # The binaries run on the runner, next to the containers.
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install protoc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            trading_engine_router
+            tradingengine
+            backend
+          # a failed test still leaves a good build to keep
+          cache-on-failure: true
+      # e2e/stack.sh builds these three the same way and then finds them up to date. Building
+      # them here shows the build as its own step, and keeps it out of the time Playwright
+      # gives the stack to start.
+      - name: build the router, the trading engine and the backend
+        run: |
+          for crate in trading_engine_router tradingengine backend; do
+            (cd "$crate" && cargo build --locked)
+          done
+      - name: install packages
+        working-directory: frontend
+        run: npm ci
+      # Playwright starts the test stack (containers, the Rust services, the test data) and the
+      # app, runs the tests in the runner's Google Chrome, and stops both
+      - name: end-to-end tests
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: keep the report and the stack's logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            frontend/e2e/.stack/
+          # e2e/.stack starts with a dot, and uploads leave those out unless told
+          include-hidden-files: true
+          # a re-run replaces the failed run's report
+          overwrite: true
+          retention-days: 14

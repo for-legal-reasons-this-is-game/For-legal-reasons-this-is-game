@@ -8,9 +8,15 @@ export default defineConfig({
     testDir: "./e2e",
     // checks that the backend on port 8000 is the test stack before any test writes to it
     globalSetup: "./e2e/global-setup.ts",
+    // GitHub sets CI=true in its workflows (.github/workflows/frontend.yaml). There, a
+    // test.only left in by mistake fails the run instead of skipping every other test.
+    forbidOnly: Boolean(process.env.CI),
     // a failed test runs once more; if it passes then, the report calls it "flaky"
     retries: 1,
-    reporter: [["list"], ["html", { open: "never" }]],
+    // in CI, GitHub also marks each failure at the test's line (the "github" reporter)
+    reporter: process.env.CI
+        ? [["list"], ["github"], ["html", { open: "never" }]]
+        : [["list"], ["html", { open: "never" }]],
     use: {
         baseURL: "http://localhost:4180",
         // The Google Chrome installed on this computer, with a fresh profile for each test.

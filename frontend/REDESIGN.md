@@ -350,6 +350,16 @@ answered yes).
 - [x] Ran, fixed, documented in `README.md` (which was still Vite's template): one command,
       `npm run test:e2e`, about 40 s once the Rust code is built
 
+### Follow-up: CI (done 2026-12-02)
+- [x] `.github/workflows/frontend.yaml`, job "lint, types and build": `npm ci`, lint,
+      `npm run build`, `tsc -p e2e`, on Node 24 like the Dockerfile
+- [x] Job "end-to-end tests": the Rust code built natively as in `k8s_integration.yaml`
+      (protoc from apt, cached by `Swatinem/rust-cache`), then `npm run test:e2e` in the
+      runner's Google Chrome; the report and the stack's logs as an artifact when it fails
+- [x] `playwright.config.ts`: `forbidOnly` and the `github` reporter when `CI` is set
+- [x] `e2e/stack.sh`: TigerBeetle pinned to 0.16.67 like the backend's tests (`TB_IMAGE`
+      overrides it)
+
 ## Open questions (defaults apply if not answered)
 
 1. ~~Cancel route~~: answered on main by 2026-12-02, `DELETE /users/{user_id}/orders/{order_id}`
@@ -398,6 +408,13 @@ Answered by the user on 2026-11-27:
 8. The end-to-end tests use the Google Chrome installed on the computer (Playwright's
    `channel: "chrome"`), not a downloaded browser. Without Chrome: `npx playwright install
    chromium` (about 290 MB) and `PW_BROWSER=chromium`.
+
+Answered by the user on 2026-12-02:
+
+9. The frontend gets CI (`.github/workflows/frontend.yaml`): lint, types and build, and the
+   end-to-end tests. Claude chose when it runs: like the repo's other workflows, on pull
+   requests into `main` and pushes to it (not on pushes to this branch), when they change
+   `frontend/` or the Rust code the tests run, since a backend change can break the app too.
 
 ## Notes for later phases
 
@@ -667,3 +684,12 @@ Things decided or learned while building, which the next phases rely on:
   page and order page) and editing a market: 38 tests, all passing, three runs in a row on one
   stack too. Found: the engine charges no fees until after the evaluation (`events.rs`), and the
   `oauth` branch will need porting into this frontend (open questions 6 and 7).
+- 2026-12-02: pushed at the user's request. CI for the frontend (decision 9): there was none,
+  since the workflows only build and test the Rust code and SonarCloud only scans it.
+  `.github/workflows/frontend.yaml` runs lint, types and build, and the end-to-end tests.
+  Checked locally the way the job runs (the Rust code built first, then `CI=true npm run
+  test:e2e`): 38 passed in 45 s, the stack's own build found everything up to date, and a
+  `test.only` failed the run. Found on the way: the stack ran TigerBeetle's newest image (0.17.9
+  on this Mac), while the backend's tests pin 0.16.67, the release its client was made for; now
+  pinned here too. The workflow first runs on GitHub in a pull request into `main` (starting
+  it by hand needs it on `main`).

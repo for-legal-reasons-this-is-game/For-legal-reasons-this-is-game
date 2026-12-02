@@ -11,7 +11,8 @@
 # database. Logs, and seed.json with the IDs of the test data, are in e2e/.stack/.
 #
 # The backend's port 8000 is fixed in its code, so the dev stack (compose.yaml) has to be
-# stopped first. Written for macOS's bash 3.2.
+# stopped first. Written for macOS's bash 3.2; CI runs it on Linux
+# (.github/workflows/frontend.yaml).
 set -euo pipefail
 
 FRONTEND="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,9 +20,12 @@ ROOT="$(dirname "$FRONTEND")"
 STATE="$FRONTEND/e2e/.stack"
 
 # The images compose.yaml uses, and Redis as in backend/scripts/integration-test.sh.
+# TigerBeetle's release is pinned as in that script (TB_IMAGE overrides it, as there): a
+# server only accepts clients from a range of releases, and the untagged image is whichever
+# release is newest, so one day it would refuse the backend's client (made for 0.16.67).
 # The containers get their own names and ports, so they don't touch the dev stack.
 PG_IMAGE=postgres:16-alpine
-TB_IMAGE=ghcr.io/tigerbeetle/tigerbeetle
+TB_IMAGE="${TB_IMAGE:-ghcr.io/tigerbeetle/tigerbeetle:0.16.67}"
 REDIS_IMAGE=redis:7-alpine
 PG=frontend-e2e-postgres
 TB=frontend-e2e-tigerbeetle

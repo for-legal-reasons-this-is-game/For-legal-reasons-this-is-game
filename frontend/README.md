@@ -36,6 +36,8 @@ reached.
 ### What they need
 
 - **Docker**, running. The tests start their own Postgres, TigerBeetle and Redis containers.
+  TigerBeetle is pinned to 0.16.67, the release the backend's client was made for, as in the
+  backend's own tests.
 - **Rust**: the backend (with the event consumer), the router and the trading engine are
   built from this checkout.
 - **Node** 22.18 or newer (it runs the test data script, `e2e/seed.ts`, as TypeScript).
@@ -68,6 +70,22 @@ npx playwright show-report
 The report has each failed test's screenshot and its trace: every step, with the page as it
 was, the network requests and the console. The stack's logs (build, engine, backend) are in
 `e2e/.stack/`.
+
+### In CI
+
+`.github/workflows/frontend.yaml` runs on pull requests into `main`, and on pushes to it, that
+change `frontend/` or the Rust code the tests run (the backend, router, engine and `proto`).
+Once it's on `main`, it can also be started by hand from the Actions tab. Two jobs:
+
+- **lint, types and build**: `npm run lint`, `npm run build` (which type-checks the app
+  first) and the tests' type check, `npx tsc -p e2e`.
+- **end-to-end tests**: builds the Rust code (cached between runs), then runs
+  `npm run test:e2e` in the runner's Google Chrome. There, a `test.only` left in fails the
+  run, and GitHub marks each failure at the test's line.
+
+When the end-to-end tests fail, the run's summary page has an `e2e-report` artifact with the
+report and the stack's logs. Unzip it and open the report with
+`npx playwright show-report <unzipped folder>/playwright-report`.
 
 ### While writing tests
 
