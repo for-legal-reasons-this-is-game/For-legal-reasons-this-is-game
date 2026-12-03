@@ -6,10 +6,12 @@ use redis::{
     AsyncCommands,
     aio::{ConnectionManager, ConnectionManagerConfig},
 };
+use tokio::time::{self, Instant};
 
 use crate::{engine::Engine, engine::State, event_sender::NewEvents, redis_store::RedisStore};
 
-const POP_TIMEOUT: f64 = 2.5;
+/// How much time the instance waits for a command from router before exiting
+const POP_TIMEOUT: f64 = 5.0;
 /// This time-to-live is how long an answer (that reached redis, but
 /// the router hasn't read yet) stays in redis before it gets deleted,
 /// and in that case it's a timeout in backend so it retries. the
@@ -28,6 +30,8 @@ pub struct RouterConsumer {
     state: State,
     /// where the events of each command go after the state is saved. `None` drops them
     new_events: Option<NewEvents>,
+    pub start_time: time::Instant,
+    instance: String,
 }
 
 impl RouterConsumer {
@@ -40,7 +44,7 @@ impl RouterConsumer {
         let mut connection = ConnectionManager::new_with_config(client, config).await?;
 
         let _: String = redis::cmd("PING").query_async(&mut connection).await?;
-        let _: redis::RedisResult<()> = redis::pipe()
+        let _: () = redis::pipe()
             .atomic()
             .sadd(ACTIVE_PODS, instance)
             .ignore()
@@ -49,6 +53,28 @@ impl RouterConsumer {
             .query_async(&mut connection)
             .await?;
         Ok((connection, format!("{PENDING_EVENTS}:{instance}")))
+    }
+
+    pub fn stop_sending_events(&mut self) {
+        self.new_events = None;
+    }
+
+    /// Removes the `Engine` instance from redis' `ACTIVE_PODS` and adds it to
+    ///   `TO_BE_CREATED_PODS` if there was any commands left in queue.
+    pub async fn disconnect(&mut self) -> redis::RedisResult<()> {
+        let _: () = self.connection.srem(ACTIVE_PODS, &self.instance).await?;
+        let commands_left: usize = self.connection.llen(&self.commands_key).await?;
+        if commands_left > 0 {
+            let to_be_created: Vec<String> =
+                self.connection.lrange(TO_BE_CREATED_PODS, 0, -1).await?;
+            if !to_be_created.contains(&self.instance) {
+                let _: () = self
+                    .connection
+                    .rpush(TO_BE_CREATED_PODS, &self.instance)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn new(
@@ -63,6 +89,8 @@ impl RouterConsumer {
             commands_key,
             state: State { engine, store },
             new_events: None,
+            start_time: Instant::now(),
+            instance: instance.to_string(),
         })
     }
 
@@ -129,15 +157,16 @@ impl RouterConsumer {
             .await
     }
 
-    pub async fn handle_next(&mut self) -> redis::RedisResult<()> {
+    /// Returns true if `POP_TIMEOUT` (5.0 secs) got exceeded in a [`RouterConsumer::pop`] operation
+    pub async fn handle_next(&mut self) -> redis::RedisResult<bool> {
         let Some(bytes) = self.pop().await? else {
-            return Ok(());
+            return Ok(true);
         };
         let Some(EngineCommand { body, reply_to }) = RouterConsumer::decode(bytes) else {
-            return Ok(());
+            return Ok(false);
         };
         let Some((answer, events)) = self.run(body) else {
-            return Ok(());
+            return Ok(false);
         };
         // saved first so an event that went out is never lost in a restart
         self.state.save_engine_changes().await;
@@ -148,6 +177,7 @@ impl RouterConsumer {
             // history, so they go out after a restart
             let _ = new_events.send(events);
         }
-        self.answer(reply_to, answer).await
+        self.answer(reply_to, answer).await?;
+        Ok(false)
     }
 }
