@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::OnceCell;
-use tonic::codegen::tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
+use tonic::codegen::tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status};
 use tower_sessions::MemoryStore;
 use uuid::Uuid;
@@ -435,14 +435,6 @@ impl TradingEngine for FakeEngine {
     ) -> Result<Response<proto::ModifyOrderResponse>, Status> {
         Err(Status::unimplemented("fake"))
     }
-
-    type SubscribeMarketDataStream = ReceiverStream<Result<proto::MarketDataItem, Status>>;
-    async fn subscribe_market_data(
-        &self,
-        _: Request<proto::SubscribeMarketDataRequest>,
-    ) -> Result<Response<Self::SubscribeMarketDataStream>, Status> {
-        Err(Status::unimplemented("fake"))
-    }
 }
 
 fn accepted() -> proto::PlaceOrderResponse {
@@ -552,6 +544,7 @@ async fn app(pool: &PgPool, c: &Arc<tb::Client>, engine: EngineClient) -> AppSta
                 session_max: std::time::Duration::from_secs(8 * 3600),
             },
         )),
+        live_trades: backend::live_trades::LiveTrades::new(16),
     }
 }
 

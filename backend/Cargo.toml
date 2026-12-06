@@ -5,7 +5,7 @@ edition = "2024"
 default-run = "backend"
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 cn-tigerbeetle = "0.1.2"
 hex = "0.4.3"
 hmac = "0.13.0"
@@ -35,3 +35,5 @@ uuid = { version = "1.24.0", features = ["v4"] }
 # throwaway signing keys for the fake Keycloak in tests/common/auth.rs
 rsa = { version = "0.9", features = ["pem"] }
 chrono = "0.4"
+tokio-tungstenite = "0.29"
+futures-util = "0.3"

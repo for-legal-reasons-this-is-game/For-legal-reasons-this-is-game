@@ -2,8 +2,7 @@
 import type { MarketStatus } from "./MarketStatus";
 
 /**
- * What `PATCH /markets/{symbol}` can change. Only the fields that are sent change.
- *
- * The symbol, the ledgers and `price_decimals` can't be changed, so sending them is an error.
+ * What `PATCH /markets/{symbol}` can change. Only the fields that are sent change, if its none then nothing gets changed.
+ * The symbol/ledgers/price_decimals cant be changed
  */
 export type MarketUpdatePayload = { status: MarketStatus | null, min_base_quantity: string | null, min_quote_quantity: string | null, quantity_step: string | null, price_step: string | null, maker_fee_bps: number | null, taker_fee_bps: number | null, };

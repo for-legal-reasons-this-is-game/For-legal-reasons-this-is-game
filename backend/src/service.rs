@@ -1,12 +1,12 @@
 use proto::trading_engine_client::TradingEngineClient;
 use proto::{
     CancelOrderRequest, CancelOrderResponse, CancelOrdersRequest, CancelOrdersResponse,
-    MarketDataItem, ModifyOrderRequest, ModifyOrderResponse, PlaceOrderRequest, PlaceOrderResponse,
-    SetMarketRequest, SetMarketResponse, SubscribeMarketDataRequest,
+    ModifyOrderRequest, ModifyOrderResponse, PlaceOrderRequest, PlaceOrderResponse,
+    SetMarketRequest, SetMarketResponse,
 };
 
+use tonic::Status;
 use tonic::transport::{Channel, Endpoint};
-use tonic::{Status, Streaming};
 
 #[allow(unused)]
 #[derive(Clone)]
@@ -78,15 +78,6 @@ impl EngineClient {
     ) -> Result<ModifyOrderResponse, Status> {
         let mut client = self.inner.clone();
         let response = client.modify_order(req).await?;
-        Ok(response.into_inner())
-    }
-
-    pub async fn subscribe_market_data(
-        &self,
-        req: SubscribeMarketDataRequest,
-    ) -> Result<Streaming<MarketDataItem>, Status> {
-        let mut client = self.inner.clone();
-        let response = client.subscribe_market_data(req).await?;
         Ok(response.into_inner())
     }
 }

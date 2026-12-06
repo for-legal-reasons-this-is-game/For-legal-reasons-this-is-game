@@ -150,6 +150,9 @@ async fn run_locked(
             async move {
                 let done = store::commit(&pool, &plan.trades, &plan.order_updates).await?;
                 println!("CONSUMER: batch committed: {done:?}");
+                if let Err(e) = store::notify_trades(&pool, &done.new_trade_ids).await {
+                    eprintln!("CONSUMER: trade notify failed (ignored): {e}");
+                }
                 Ok::<_, ConsumerError>(())
             }
         }

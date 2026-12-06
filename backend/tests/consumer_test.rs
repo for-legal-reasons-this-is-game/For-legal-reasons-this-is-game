@@ -244,6 +244,129 @@ async fn store_commit_inserts_a_trade_once() {
 }
 
 #[tokio::test]
+async fn store_commit_reports_only_new_trade_ids() {
+    let pool = pool().await;
+    let (w, buy, sell) = two_orders(&pool).await;
+    let t = trade(&w, buy, sell);
+    let first = store::commit(&pool, std::slice::from_ref(&t), &[])
+        .await
+        .unwrap();
+    let second = store::commit(&pool, std::slice::from_ref(&t), &[]).await.unwrap();
+    assert_eq!(first.new_trade_ids, vec![t.trade_id]);
+    assert!(second.new_trade_ids.is_empty());
+}
+
+#[tokio::test]
+async fn store_notify_trades_sends_a_scaled_public_payload() {
+    let pool = pool().await;
+    let (w, buy, sell) = two_orders(&pool).await;
+    let t = trade(&w, buy, sell);
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen(store::TRADES_CHANNEL).await.unwrap();
+    store::commit(&pool, std::slice::from_ref(&t), &[])
+        .await
+        .unwrap();
+    store::notify_trades(&pool, &[t.trade_id]).await.unwrap();
+
+    let json = loop {
+        let note = tokio::time::timeout(Duration::from_secs(5), listener.recv())
+            .await
+            .expect("a notification within 5s")
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(note.payload()).unwrap();
+        if json["trade_id"] == t.trade_id.to_string() {
+            break json;
+        }
+    };
+    assert_eq!(json["type"], "trade");
+    assert_eq!(json["market"], w.symbol.as_str());
+    assert_eq!(json["trade_id"], t.trade_id.to_string());
+    assert_eq!(json["price"], "10.00");
+    assert_eq!(json["base_quantity"], "0.10");
+    assert_eq!(json["quote_quantity"], "100.00");
+    assert_eq!(json["taker_side"], "buy");
+    assert_eq!(json["engine_time"], "2023-11-14T22:13:20.000000Z");
+    for private in [
+        "buyer_order_id",
+        "seller_order_id",
+        "buyer_fee",
+        "seller_fee",
+    ] {
+        assert!(json.get(private).is_none(), "{private} must not be public");
+    }
+}
+
+#[tokio::test]
+async fn store_notify_trades_keeps_every_digit_at_high_and_zero_decimals() {
+    let pool = pool().await;
+    let (w, buy, sell) = two_orders(&pool).await;
+    sqlx::query("UPDATE markets SET price_decimals = 18 WHERE market_id = $1")
+        .bind(w.market_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ledgers SET decimals = 18 WHERE ledger_id = $1")
+        .bind(w.base_ledger)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ledgers SET decimals = 0 WHERE ledger_id = $1")
+        .bind(w.quote_ledger)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut t = trade(&w, buy, sell);
+    t.price = u128::MAX;
+    t.base_quantity = 12_345_678_901_234_567_890_123;
+    t.quote_quantity = 12_345;
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen(store::TRADES_CHANNEL).await.unwrap();
+    store::commit(&pool, std::slice::from_ref(&t), &[])
+        .await
+        .unwrap();
+    store::notify_trades(&pool, &[t.trade_id]).await.unwrap();
+
+    let json = loop {
+        let note = tokio::time::timeout(Duration::from_secs(5), listener.recv())
+            .await
+            .expect("a notification within 5s")
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(note.payload()).unwrap();
+        if json["trade_id"] == t.trade_id.to_string() {
+            break json;
+        }
+    };
+    assert_eq!(json["price"], "340282366920938463463.374607431768211455");
+    assert_eq!(json["base_quantity"], "12345.678901234567890123");
+    assert_eq!(json["quote_quantity"], "12345");
+}
+
+#[tokio::test]
+async fn store_notify_trades_with_no_ids_sends_nothing() {
+    let pool = pool().await;
+    let (w, buy, sell) = two_orders(&pool).await;
+    store::commit(&pool, &[trade(&w, buy, sell)], &[])
+        .await
+        .unwrap();
+    let mut listener = sqlx::postgres::PgListener::connect_with(&pool)
+        .await
+        .unwrap();
+    listener.listen(store::TRADES_CHANNEL).await.unwrap();
+    store::notify_trades(&pool, &[]).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    while let Ok(Ok(note)) = tokio::time::timeout_at(deadline, listener.recv()).await {
+        assert!(
+            !note.payload().contains(&w.symbol),
+            "nothing should have been announced for this market"
+        );
+    }
+}
+
+#[tokio::test]
 async fn store_first_report_applies_when_status_is_null() {
     let pool = pool().await;
     let (_, buy, _) = two_orders(&pool).await;

@@ -1211,3 +1211,100 @@ async fn redis_is_reachable_and_roundtrips_values() {
         .await
         .expect("DEL");
 }
+
+/// Creates a market directly in Postgres and returns its symbol.
+async fn seed_market_row(pool: &PgPool) -> String {
+    let tag = Uuid::new_v4().simple().to_string()[..10].to_uppercase();
+    let mut ledgers = Vec::new();
+    for side in ["B", "Q"] {
+        ledgers.push(
+            sqlx::query_scalar::<_, i32>(
+                "INSERT INTO ledgers (symbol, name, decimals) VALUES ($1, $1, 2) RETURNING ledger_id",
+            )
+            .bind(format!("{side}{tag}"))
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        );
+    }
+    let user = Uuid::new_v4();
+    sqlx::query("INSERT INTO users (user_id, user_name) VALUES ($1, 'ws-fees')")
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+    let fee_account = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO accounts (account_id, account_name, account_ledger_id, account_code_type, \
+         account_user_id, account_status) VALUES ($1, 'fee', $2, 2, $3, 'active')",
+    )
+    .bind(fee_account)
+    .bind(ledgers[1])
+    .bind(user)
+    .execute(pool)
+    .await
+    .unwrap();
+    let symbol = format!("M{tag}");
+    sqlx::query(
+        "INSERT INTO markets (symbol, base_ledger_id, quote_ledger_id, price_decimals, \
+         fee_account_id, min_base_quantity, min_quote_quantity, maker_fee_bps, taker_fee_bps) \
+         VALUES ($1, $2, $3, 2, $4, 1, 1, 10, 30)",
+    )
+    .bind(&symbol)
+    .bind(ledgers[0])
+    .bind(ledgers[1])
+    .bind(fee_account)
+    .execute(pool)
+    .await
+    .unwrap();
+    symbol
+}
+
+fn upgrade(req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    req.header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+}
+
+#[tokio::test]
+async fn ws_unknown_market_is_404() {
+    let url = format!("{}/markets/{}/ws", base(), unique("nope"));
+    let res = upgrade(client().await.get(url)).send().await.unwrap();
+    expect_status(res, 404).await;
+}
+
+#[tokio::test]
+async fn ws_known_market_gets_its_trades_and_not_other_markets() {
+    use futures_util::StreamExt;
+    let pool = pg().await;
+    let (mine, other) = (seed_market_row(&pool).await, seed_market_row(&pool).await);
+    let url = format!("{}/markets/{mine}/ws", base().replacen("http", "ws", 1));
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+
+    let announce = |market: &str, price: &str| {
+        let payload = format!(r#"{{"type":"trade","market":"{market}","price":"{price}"}}"#);
+        let pool = pool.clone();
+        async move {
+            sqlx::query("SELECT pg_notify('trades', $1)")
+                .bind(payload)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    for _ in 0..50 {
+        announce(&other, "1.00").await;
+        announce(&mine, "2.00").await;
+        if let Ok(Some(Ok(frame))) =
+            tokio::time::timeout(Duration::from_millis(200), ws.next()).await
+        {
+            let text = frame.into_text().unwrap();
+            let json: Value = serde_json::from_str(text.as_str()).unwrap();
+            assert_eq!(json["market"], mine.as_str());
+            assert_eq!(json["price"], "2.00");
+            return;
+        }
+    }
+    panic!("no trade reached the WebSocket");
+}

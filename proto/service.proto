@@ -14,9 +14,6 @@ service TradingEngine {
   rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
   rpc CancelOrders(CancelOrdersRequest) returns (CancelOrdersResponse);
   rpc ModifyOrder(ModifyOrderRequest) returns (ModifyOrderResponse);
-
-  //for subscription
-  rpc SubscribeMarketData(SubscribeMarketDataRequest) returns (stream MarketDataItem);
 }
 
 // For creating/editing markets
