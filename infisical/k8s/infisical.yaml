@@ -1,0 +1,69 @@
+# Infisical API and UI. ENCRYPTION_KEY, AUTH_SECRET, DB_CONNECTION_URI and SITE_URL come from the
+# infisical-server Secret that infisical/seed.sh makes from the root .env, so none of them is
+# in git. The operator in infisical-operator-system reads secrets through the Service below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infisical
+  namespace: infisical
+  labels:
+    app: infisical
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: infisical
+  template:
+    metadata:
+      labels:
+        app: infisical
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: infisical
+          image: infisical/infisical:v0.164.1
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: REDIS_URL
+              value: redis://infisical-redis:6379
+          envFrom:
+            - secretRef:
+                name: infisical-server
+          # the first start runs every migration on an empty database, which can take minutes
+          startupProbe:
+            httpGet:
+              path: /api/status
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: infisical
+  namespace: infisical
+spec:
+  selector:
+    app: infisical
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

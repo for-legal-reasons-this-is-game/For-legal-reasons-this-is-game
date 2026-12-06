@@ -145,6 +145,7 @@ fn test_config(issuer: &str) -> AuthConfig {
         cookie_secure: false,
         session_idle: std::time::Duration::from_secs(1800),
         session_max: std::time::Duration::from_secs(8 * 3600),
+        ca_file: None,
     }
 }
 

@@ -1,0 +1,9 @@
+# the build context is the repo root (the image needs ../proto); send only what it uses
+*
+!proto/Cargo.toml
+!proto/build.rs
+!proto/*.proto
+!proto/src
+!trading_engine_router/Cargo.toml
+!trading_engine_router/Cargo.lock
+!trading_engine_router/src

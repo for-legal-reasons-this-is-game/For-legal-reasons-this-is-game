@@ -1,0 +1,25 @@
+# The site: https://localhost:8443 (start.sh forwards port 8443 to the ingress controller).
+# site-tls is made by keycloak/setup.sh, from the same certificate as Keycloak's (it also covers
+# localhost).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: transcendence
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - localhost
+      secretName: site-tls
+  rules:
+    - host: localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

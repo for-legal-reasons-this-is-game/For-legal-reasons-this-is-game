@@ -118,9 +118,19 @@ pub struct OidcService {
 impl OidcService {
     /// Creates the service. Makes no network call.
     pub fn new(cfg: Arc<AuthConfig>) -> Self {
-        let http = reqwest::ClientBuilder::new()
+        let mut builder = reqwest::ClientBuilder::new()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(10));
+        // this client has its own built-in CA list and ignores SSL_CERT_FILE, so a private CA
+        // (for example minikube's) has to be added here
+        if let Some(path) = &cfg.ca_file {
+            let pem = std::fs::read(path)
+                .unwrap_or_else(|e| panic!("OIDC_CA_FILE {path} could not be read: {e}"));
+            let cert = reqwest::Certificate::from_pem(&pem)
+                .unwrap_or_else(|e| panic!("OIDC_CA_FILE {path} is not a PEM certificate: {e}"));
+            builder = builder.add_root_certificate(cert);
+        }
+        let http = builder
             .build()
             .expect("failed to build the HTTP client for Keycloak");
         Self {
@@ -452,6 +462,7 @@ mod tests {
             cookie_secure: false,
             session_idle: std::time::Duration::from_secs(1800),
             session_max: std::time::Duration::from_secs(28800),
+            ca_file: None,
         })
     }
 

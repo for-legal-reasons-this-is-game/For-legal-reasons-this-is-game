@@ -20,7 +20,7 @@ use redis::aio::ConnectionManager;
 use tradingengine::command_cache::DEFAULT_CACHE_CAPACITY;
 use tradingengine::engine::Engine;
 use tradingengine::redis_store::RedisStore;
-use tradingengine::router_consumer::RouterConsumer;
+use tradingengine::router_consumer::{RouterConsumer, claim_instance};
 
 fn redis_url() -> String {
     std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string())
@@ -355,4 +355,25 @@ async fn an_answered_rejection_is_already_saved() {
     // same command id, a valid request this time
     let retry = restarted(instance).await.place_order(buy(1));
     assert_eq!(retry.reject_reason(), RejectReason::DuplicateCommand);
+}
+
+#[tokio::test]
+#[ignore = "needs Redis at REDIS_URL"]
+async fn the_engine_takes_the_market_the_router_left_in_redis() {
+    let client = redis::Client::open(redis_url()).expect("a valid REDIS_URL");
+    let mut connection = ConnectionManager::new(client).await.expect("connect");
+    let _: usize = connection.del("task:to_be_created").await.expect("del");
+    let _: usize = connection
+        .rpush("task:to_be_created", &["BTC-USD", "ETH-USD"])
+        .await
+        .expect("rpush");
+
+    let first = claim_instance(&redis_url()).await.expect("claim");
+    let second = claim_instance(&redis_url()).await.expect("claim");
+
+    // each engine gets a different market, and the list is empty afterwards
+    assert_eq!(first.as_deref(), Some("BTC-USD"));
+    assert_eq!(second.as_deref(), Some("ETH-USD"));
+    let left: usize = connection.llen("task:to_be_created").await.expect("llen");
+    assert_eq!(left, 0);
 }

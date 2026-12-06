@@ -24,7 +24,8 @@
       "redirectUris": [
         "http://localhost:4343/api/v1/auth/callback",
         "http://localhost:5173/api/v1/auth/callback",
-        "http://localhost:8000/api/v1/auth/callback"
+        "http://localhost:8000/api/v1/auth/callback",
+        "https://localhost:8443/api/v1/auth/callback"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"

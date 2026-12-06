@@ -25,13 +25,9 @@ spec:
           ports:
             - name: grpc
               containerPort: 50051
-          env:
-            - name: ROUTER_REDIS_URL
-              value: redis://tradingengine-redis:6379
-            - name: REDIS_URL
-              value: redis://tradingengine-redis:6379
-            - name: CONSUMER_URL
-              value: http://consumer:50052
+          envFrom:
+            - configMapRef:
+                name: tradingengine-config
           readinessProbe:
             exec:
               command: ["grpc_health_probe", "-addr=:50051"]

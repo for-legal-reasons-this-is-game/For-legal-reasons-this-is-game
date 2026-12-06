@@ -1,0 +1,81 @@
+# Infisical's own datastore. The password comes from the infisical-server Secret that
+# infisical/seed.sh makes from the root .env.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: infisical-db
+  namespace: infisical
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infisical-db
+  namespace: infisical
+  labels:
+    app: infisical-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: infisical-db
+  template:
+    metadata:
+      labels:
+        app: infisical-db
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_USER
+              value: infisical
+            - name: POSTGRES_DB
+              value: infisical
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: infisical-server
+                  key: INFISICAL_DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "infisical", "-d", "infisical"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: infisical-db
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: infisical-db
+  namespace: infisical
+spec:
+  selector:
+    app: infisical-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432

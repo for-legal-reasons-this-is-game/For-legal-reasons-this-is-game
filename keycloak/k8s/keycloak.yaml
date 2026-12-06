@@ -79,6 +79,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            # the `kubernetes` cache stack finds the other replicas through DNS: this is the name
+            # of the headless Service below, which lists every Keycloak pod
+            - name: JAVA_OPTS_APPEND
+              value: "-Djgroups.dns.query=keycloak-discovery.keycloak.svc.cluster.local"
           startupProbe:
             httpGet:
               path: /health/started
@@ -118,6 +122,22 @@ spec:
     - name: health
       port: 9000
       targetPort: health
+---
+# Headless Service for the replicas to find each other (see JAVA_OPTS_APPEND above). It lists
+# pods before they are ready, because they have to find each other to become ready.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-discovery
+  namespace: keycloak
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: keycloak
+  ports:
+    - name: jgroups
+      port: 7800
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

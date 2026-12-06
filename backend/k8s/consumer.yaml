@@ -26,8 +26,11 @@ spec:
           ports:
             - name: grpc
               containerPort: 50052
-          # DATABASE_URL, TB_CLUSTER_ID, TB_HOSTS (from backend-secrets, same Postgres and TigerBeetle as the backend)
+          # consumer-config: listen address, batching, TB_CLUSTER_ID, TB_HOSTS.
+          # backend-secrets: DATABASE_URL (same Postgres as the backend)
           envFrom:
+            - configMapRef:
+                name: consumer-config
             - secretRef:
                 name: backend-secrets
           # TigerBeetle client needs IPs: resolve TB_HOSTS into TB_IP_ADRESSES

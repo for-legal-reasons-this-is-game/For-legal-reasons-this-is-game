@@ -95,7 +95,11 @@ mod tests {
             Duration::from_secs(10),
         );
         assert!(ok.is_ok());
-        let bad = EngineClient::with_keepalive("not a url", Duration::from_secs(20), Duration::from_secs(10));
+        let bad = EngineClient::with_keepalive(
+            "not a url",
+            Duration::from_secs(20),
+            Duration::from_secs(10),
+        );
         assert!(bad.is_err());
     }
 }

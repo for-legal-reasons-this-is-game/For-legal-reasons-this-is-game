@@ -58,6 +58,16 @@ jobs:
           cache-from: type=gha,scope=tradingengine
           cache-to: type=gha,scope=tradingengine,mode=max
 
+      - name: build router image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: trading_engine_router/Dockerfile
+          tags: router:latest
+          load: true
+          cache-from: type=gha,scope=router
+          cache-to: type=gha,scope=router,mode=max
+
       - name: create kind cluster
         uses: helm/kind-action@v1
         with:
@@ -65,17 +75,20 @@ jobs:
           cluster_name: kind
 
       - name: load images into kind
-        run: kind load docker-image backend:latest tradingengine:latest
+        run: kind load docker-image backend:latest router:latest tradingengine:latest
 
       - name: deploy dependencies
         run: |
           set -euo pipefail
           kubectl apply -f k8s/namespace.yaml
-          # backend-secrets is read by postgres and the backend. The CI
-          # TigerBeetle is a single node, so narrow TB_HOSTS down to it.
-          kubectl apply -f backend/k8s/secret.yaml
-          kubectl -n transcendence patch secret backend-secrets --type merge \
-            -p '{"stringData":{"TB_HOSTS":"tb-node-0.tigerbeetle.svc.cluster.local:3000"}}'
+          # backend-secrets (a plain fixture here: kind has no Infisical, the real
+          # cluster gets it from Infisical) is read by postgres and the backend;
+          # backend-config by the backend. The CI TigerBeetle is a single node, so narrow
+          # TB_HOSTS down to it. The tests call the backend over plain http on
+          # localhost:3000, not through the ingress.
+          kubectl apply -f .github/k8s-ci/backend-secrets.yaml -f backend/k8s/config.yaml
+          kubectl -n transcendence patch configmap backend-config --type merge \
+            -p '{"data":{"TB_HOSTS":"tb-node-0.tigerbeetle.svc.cluster.local:3000","OIDC_REDIRECT_URL":"http://localhost:3000/api/v1/auth/callback","FRONTEND_URL":"http://localhost:3000/","ALLOWED_ORIGIN":"http://localhost:3000"}}'
           kubectl apply -f k8s/postgress_backend_pvc.yaml \
                         -f k8s/postgress_backend_deployment.yaml \
                         -f k8s/postgress_backend_service.yaml \
@@ -96,12 +109,19 @@ jobs:
       # Postgres for migrations, so it goes up after the dependencies are ready.
       # The HPA is skipped on purpose: it needs metrics-server and would scale
       # the backend to 2 replicas.
-      - name: deploy tradingengine and backend
+      # The backend sends its commands to the router, which queues them in the engines' Redis and
+      # asks KEDA for an engine pod (tradingengine/k8s/scaledobject.yaml), as in a real cluster.
+      # The engine deployment starts at 0 replicas, so there is nothing to wait for until a
+      # market is queued.
+      - name: deploy router, KEDA, tradingengine and backend
         run: |
           set -euo pipefail
-          kubectl apply -f .github/k8s-ci/tradingengine.yaml
+          kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
+          kubectl -n keda rollout status deploy/keda-operator --timeout=180s
+          kubectl apply -f trading_engine_router/k8s/ -R
+          kubectl apply -f tradingengine/k8s/ -R
           kubectl apply -f backend/k8s/deployment.yaml -f backend/k8s/service.yaml
-          kubectl -n transcendence rollout status deploy/tradingengine --timeout=180s
+          kubectl -n transcendence rollout status deploy/router --timeout=180s
           kubectl -n transcendence rollout status deploy/backend --timeout=180s
 
       # The tests talk to Postgres, TigerBeetle and Redis directly as well as
@@ -128,7 +148,7 @@ jobs:
           export REDIS_URL=redis://127.0.0.1:6379
           export TB_CLUSTER_ID=0
           export TB_IP_ADRESSES=127.0.0.1:3000
-          # must match ALLOWED_ORIGIN in backend/k8s/secret.yaml
+          # must match the ALLOWED_ORIGIN patched into backend-config above
           export ALLOWED_ORIGIN=http://localhost:3000
           cargo test --locked --test integration_test --test auth_routes_test
 
@@ -136,7 +156,7 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -A -o wide || true
-          for ns in transcendence tigerbeetle; do
+          for ns in transcendence tigerbeetle keda; do
             kubectl -n "$ns" describe pods || true
             for p in $(kubectl -n "$ns" get pods -o name); do
               echo "----- $ns/$p -----"

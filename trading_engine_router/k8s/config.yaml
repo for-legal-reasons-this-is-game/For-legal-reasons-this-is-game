@@ -1,0 +1,9 @@
+# The router has no secrets: it only needs the trading engine's Redis.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: router-config
+  namespace: transcendence
+data:
+  LISTEN_ADDR: "0.0.0.0:50051"
+  REDIS_URL: "redis://tradingengine-redis:6379"

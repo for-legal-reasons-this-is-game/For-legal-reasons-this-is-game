@@ -56,6 +56,8 @@ services:
       TB_IP_ADRESSES: ${TB_IP_ADRESSES}
       # sessions (see backend-redis below)
       REDIS_URL: redis://backend-redis:6379
+      # commands go through the router, which queues them for the engine (see `router` below)
+      ENGINE_URL: http://router:50051
       # Keycloak login. OIDC_ISSUER_URL must be the address both the browser and this container
       # can reach (see the keycloak service). The redirect, front end and origin are the address
       # the browser uses for the front end (port 4343); nginx forwards /api to this container.
@@ -81,8 +83,8 @@ services:
         condition: service_healthy
       tigerbeetle_0:
         condition: service_started
-      tradingengine:
-        condition: service_healthy
+      router:
+        condition: service_started
       backend-redis:
         condition: service_healthy
 
@@ -103,12 +105,14 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
-    # ENGINE_INSTANCE names this engine's key in redis.
+    # The engine serves one market: it takes the name of a waiting market from the router's
+    # `task:to_be_created` list in redis when it starts, and exits when it has been idle (or has run
+    # for 30 s), so compose restarts it. It is only healthy while it holds a market. There is no KEDA
+    # here, so this one container takes the waiting markets in turn.
     environment:
       # these two vars are the same, and need to be changed with router
       ROUTER_REDIS_URL: redis://tradingengine-redis:6379
       REDIS_URL: redis://tradingengine-redis:6379
-      ENGINE_INSTANCE: tradingengine-0
       # where the engine pushes its events (the consumer service below)
       CONSUMER_URL: http://consumer:50052
     depends_on:
@@ -116,6 +120,20 @@ services:
         condition: service_healthy
       consumer:
         condition: service_started
+
+  # The entry point for the trading engines: the backend sends its commands here, and the router
+  # queues them in the engines' Redis (k8s/redis_tradingengine_deployment.yaml has the same Redis in k8s).
+  router:
+    container_name: router
+    build:
+      context: .
+      dockerfile: trading_engine_router/Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://tradingengine-redis:6379
+    depends_on:
+      tradingengine-redis:
+        condition: service_healthy
 
   # Settles the trades from the engines' event streams into TigerBeetle and Postgres
   # (backend/src/bin/consumer.rs). Same image as the backend, different binary.
