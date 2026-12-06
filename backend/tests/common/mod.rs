@@ -2,8 +2,11 @@
 //! file pulls this in with `mod common;`. Cargo does not build `tests/common/` as a test of its
 //! own, because it is a folder.
 
+pub mod auth;
+
 use tokio::task::JoinHandle;
 
+#[allow(dead_code)] // not every test file that includes `common` uses it
 /// A TCP relay in front of a server, for one connection. Aborting the returned task drops both
 /// sockets, which is what the server sees when an engine dies: the connection is gone in the
 /// middle of a stream. (Aborting the client task is not enough: its request body just ends

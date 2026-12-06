@@ -2,7 +2,7 @@
 
 This guide describes what the backend and the trading engine must each do to
 implement the gRPC contract in `proto/`. It covers order placement, the event
-stream, settlement, reservations, engine crashes and restarts, the market data stream, and
+stream, settlement, reservations, engine crashes and restarts, and
 the tests that each component needs.
 
 The backend design that this guide assumes is described in `TB_DESIGN.md`:
@@ -360,22 +360,6 @@ them when it starts, so nothing the backend knows becomes wrong.
 - Don't send `SetMarket` again. The engine restores its markets from Redis.
 - Don't cancel or refund working orders. They are still working.
 
-### Processing the market data stream
-
-The market data stream is for display only. Nothing decides from it.
-
-- Use a separate connection from the event stream (the engine's own, not the consumer's).
-- Keep the order book in memory. Never write it to Postgres.
-- A market's `BookSnapshot` always arrives before any delta for that market.
-- If `md_sequence` has a gap, discard the book, reconnect, and take a new
-  snapshot. Don't try to repair the book.
-- Never store `md_sequence` as a cursor.
-- A delta with quantity 0 removes the price level. Any other quantity is the
-  level's new total.
-- Serve the frontend's depth and top-of-book from this stream.
-- Build the public trade feed from `TradeSettlement`, and remove the account
-  fields at the WebSocket layer.
-
 ### Administration
 
 - Put `SetMarket` and `CancelOrders` behind an admin-only path, like
@@ -569,15 +553,6 @@ that the restarted engine has never heard of.
 The engine doesn't try to survive memory corruption or states that break its
 own handlers. Redis is assumed to be always available.
 
-### Market data stream
-
-- Use a separate connection with its own `md_sequence`.
-- On connect, send one `BookSnapshot` per market, then deltas.
-- A market's snapshot must come before any delta for that market.
-- Send one delta per affected price level. Quantity 0 removes the level.
-- Drop slow subscribers freely.
-- Don't send trades on this stream.
-
 ### What the engine never does
 
 - Never touch money, hold a balance, or check whether a user can pay.
@@ -605,7 +580,6 @@ depends on the book or on its own clock.
 - Writing a batch's trades and order updates in separate Postgres transactions.
 - Changing the transfer ID formula after deployment.
 - Reading `remaining_base_quantity` on a market buy.
-- Storing `md_sequence`.
 - Rounding to the nearest value.
 - Reading fee rates again for an order that's already placed.
 - Assuming the engine checks minimums or steps.

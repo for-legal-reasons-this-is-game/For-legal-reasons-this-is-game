@@ -116,7 +116,11 @@ impl EventSender {
             tokio::select! {
                 events = self.new_events.recv() => match events {
                     Some(events) => self.keep(events, &mut next),
-                    None => return Ended::EngineStopped,
+                    None => {
+                        drop(stream);
+                        let _ = call.await;
+                        return Ended::EngineStopped;
+                    }
                 },
                 result = &mut call => {
                     let reason = why_it_ended(result);

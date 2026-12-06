@@ -67,7 +67,10 @@ services:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/status"]
       interval: 5s
       timeout: 5s
-      retries: 40
+      # first boot runs all the migrations on an empty database, which took over 7 minutes on
+      # a loaded machine. Failed checks during start_period don't count against retries.
+      start_period: 5m
+      retries: 60
 
   # ---------------------------------------------------------------------------
   # 4. Provisioner - one-shot, idempotent. Bootstraps the instance, creates the

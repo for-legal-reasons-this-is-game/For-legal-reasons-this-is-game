@@ -17,6 +17,8 @@ use tokio::time::{Duration, timeout};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::auth::extract::AdminUser;
+use crate::auth::policy::{AuthUser, check_owner, check_user_path};
 use crate::consumer::ids::{refund_transfer_id, reservation_transfer_id};
 use crate::consumer::plan::fee_cap;
 use crate::consumer::stream::{Backoff, clock_jitter};
@@ -40,6 +42,23 @@ pub struct AppState {
     /// Auto-reconnecting, cheaply cloneable Redis handle.
     pub redis: redis::aio::ConnectionManager,
     pub engine_client: EngineClient,
+    /// Login settings and the Keycloak client.
+    pub auth: Arc<crate::auth::AuthState>,
+    pub live_trades: crate::live_trades::LiveTrades,
+}
+
+impl axum::extract::FromRef<AppState> for Arc<crate::auth::AuthState> {
+    /// Lets the auth extractors read the auth state out of `AppState`.
+    fn from_ref(state: &AppState) -> Self {
+        state.auth.clone()
+    }
+}
+
+impl axum::extract::FromRef<AppState> for PgPool {
+    /// Lets the auth handlers use the database pool without needing the whole `AppState`.
+    fn from_ref(state: &AppState) -> Self {
+        state.pg_connections.clone()
+    }
 }
 
 pub async fn load_ledgers(pool: &PgPool) -> sqlx::Result<Vec<Ledger>> {
@@ -219,12 +238,6 @@ fn find_market_ledgers<'a>(
             .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
     };
     Ok((find(market.base_ledger_id)?, find(market.quote_ledger_id)?))
-}
-
-#[derive(Deserialize, TS)]
-#[ts(export)]
-pub struct UserPayload {
-    name: String,
 }
 
 #[derive(Deserialize, TS)]
@@ -1020,23 +1033,33 @@ async fn refund(state: &AppState, row: &AdvanceRow) -> Result<bool, StatusCode> 
     }
 }
 
-//                                                           API ENDPOINTS
-
-/// Creates a user and writes it to Postgres. Returns the user's details, or an error if it fails.
-pub async fn create_user(
-    State(state): State<AppState>,
-    Json(payload): Json<UserPayload>,
-) -> Result<(StatusCode, Json<User>), StatusCode> {
-    sqlx::query_as::<_, User>("INSERT INTO users (user_name) VALUES ($1) RETURNING * ")
-        .bind(payload.name)
-        .fetch_one(&state.pg_connections)
+/// Returns the owner (`account_user_id`) of an account. Returns 404 if there is no such account.
+async fn account_owner(pool: &PgPool, account_id: Uuid) -> Result<Uuid, StatusCode> {
+    sqlx::query_scalar("SELECT account_user_id FROM accounts WHERE account_id = $1")
+        .bind(account_id)
+        .fetch_optional(pool)
         .await
-        .map(|u| (StatusCode::CREATED, Json(u)))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
-/// Fetches all users. Returns the list, or an error.
-pub async fn list_users(State(state): State<AppState>) -> Result<Json<Vec<User>>, StatusCode> {
+/// Returns the owner (`user_id`) of an order. Returns 404 if there is no such order.
+async fn order_owner(pool: &PgPool, order_id: Uuid) -> Result<Uuid, StatusCode> {
+    sqlx::query_scalar("SELECT user_id FROM orders WHERE order_id = $1")
+        .bind(order_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+//                                                           API ENDPOINTS
+
+/// Fetches all users. Admin only. Returns the list, or an error.
+pub async fn list_users(
+    State(state): State<AppState>,
+    AdminUser(_): AdminUser,
+) -> Result<Json<Vec<User>>, StatusCode> {
     sqlx::query_as::<_, User>("SELECT * FROM users")
         .fetch_all(&state.pg_connections)
         .await
@@ -1058,9 +1081,11 @@ pub async fn list_users(State(state): State<AppState>) -> Result<Json<Vec<User>>
 /// testing.
 pub async fn create_account(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(user_id): Path<Uuid>,
     Json(payload): Json<AccountPayload>,
 ) -> Result<(StatusCode, Json<Account>), StatusCode> {
+    check_user_path(&who, user_id, true)?;
     let account_id = Uuid::from_u128(tb::id());
 
     let ledger_id: i32 = match fetch_ledger_by_symbol(&state.pg_connections, &payload.ledger_symbol)
@@ -1173,8 +1198,14 @@ pub async fn create_account(
 /// It doesn't need timeouts with TigerBeetle, because retrying is 100% safe.
 pub async fn close_account(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(account_id): Path<Uuid>,
 ) -> Result<StatusCode, StatusCode> {
+    check_owner(
+        &who,
+        account_owner(&state.pg_connections, account_id).await?,
+        true,
+    )?;
     let account = state
         .tb_client
         .lookup_accounts(&[account_id.as_u128()])
@@ -1272,8 +1303,14 @@ pub async fn close_account(
 /// already open.
 pub async fn reopen_account(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(account_id): Path<Uuid>,
 ) -> Result<StatusCode, StatusCode> {
+    check_owner(
+        &who,
+        account_owner(&state.pg_connections, account_id).await?,
+        true,
+    )?;
     let account = state
         .tb_client
         .lookup_accounts(&[account_id.as_u128()])
@@ -1336,6 +1373,7 @@ pub async fn reopen_account(
 /// - `CONFLICT` if there is a conflict (for example, the same key but a different amount).
 pub async fn create_deposit(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Path(account_id): Path<Uuid>,
     Json(payload): Json<DepositPayload>,
 ) -> Result<(StatusCode, Json<Transfer>), StatusCode> {
@@ -1460,8 +1498,10 @@ pub async fn create_deposit(
 /// Returns information about the user.
 pub async fn fetch_user(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(user_id): Path<Uuid>,
 ) -> Result<Json<User>, StatusCode> {
+    check_user_path(&who, user_id, false)?;
     sqlx::query_as::<_, User>("SELECT * FROM users WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(&state.pg_connections)
@@ -1476,8 +1516,14 @@ pub async fn fetch_user(
 /// Returns information about the account. Use this endpoint to poll the account's status.
 pub async fn fetch_account(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(account_id): Path<Uuid>,
 ) -> Result<Json<Account>, StatusCode> {
+    check_owner(
+        &who,
+        account_owner(&state.pg_connections, account_id).await?,
+        false,
+    )?;
     sqlx::query_as::<_, Account>("SELECT * FROM accounts WHERE account_id = $1")
         .bind(account_id)
         .fetch_one(&state.pg_connections)
@@ -1492,8 +1538,14 @@ pub async fn fetch_account(
 /// Returns information about the account's position.
 pub async fn fetch_account_position(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(account_id): Path<Uuid>,
 ) -> Result<Json<Position>, StatusCode> {
+    check_owner(
+        &who,
+        account_owner(&state.pg_connections, account_id).await?,
+        false,
+    )?;
     let account = sqlx::query_as::<_, Account>("SELECT * FROM accounts WHERE account_id = $1")
         .bind(account_id)
         .fetch_one(&state.pg_connections)
@@ -1560,9 +1612,15 @@ pub async fn fetch_account_position(
 /// last page.
 pub async fn list_account_transfers(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(account_id): Path<Uuid>,
     Query(query): Query<TransferQuery>,
 ) -> Result<Json<TransferPage>, StatusCode> {
+    check_owner(
+        &who,
+        account_owner(&state.pg_connections, account_id).await?,
+        false,
+    )?;
     let limit = page_limit(query.limit)?;
 
     let timestamp_max = match query.cursor {
@@ -1659,6 +1717,7 @@ pub async fn fetch_ledger(
 /// picks them up.
 pub async fn create_ledger(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Json(payload): Json<LedgerPayload>,
 ) -> Result<(StatusCode, Json<Ledger>), StatusCode> {
     let mut tx = state
@@ -1699,6 +1758,7 @@ pub async fn create_ledger(
 /// Enables or disables the ledger. The [`LedgerEnabledPayload`] says whether it's on or off.
 pub async fn set_ledger_enabled(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Path(symbol): Path<String>,
     Json(payload): Json<LedgerEnabledPayload>,
 ) -> Result<Json<Ledger>, StatusCode> {
@@ -1725,6 +1785,7 @@ pub async fn set_ledger_enabled(
 /// The fee account is the quote ledger's system fee account.
 pub async fn create_market(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Json(payload): Json<MarketPayload>,
 ) -> Result<(StatusCode, Json<Market>), StatusCode> {
     if payload.symbol.trim().is_empty()
@@ -1952,6 +2013,7 @@ pub async fn activate_market(
 /// Changes a market's status, minimums, steps or fee rates. Only the fields sent change.
 pub async fn update_market(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Path(symbol): Path<String>,
     Json(payload): Json<MarketUpdatePayload>,
 ) -> Result<Json<Market>, StatusCode> {
@@ -2206,9 +2268,11 @@ async fn find_order_by_key(
 /// [order relay](crate::relay::order_relay_loop).
 pub async fn create_order(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(user_id): Path<Uuid>,
     Json(payload): Json<OrderPayload>,
 ) -> Result<(StatusCode, Json<Order>), StatusCode> {
+    check_user_path(&who, user_id, true)?;
     validate_shape(&payload)?;
 
     let user_exists =
@@ -2440,7 +2504,7 @@ pub async fn create_order(
         engine_answer = advance.answer;
     }
 
-    let Json(mut order) = fetch_order(State(state.clone()), Path(order_id)).await?;
+    let Json(mut order) = load_order(State(state.clone()), Path(order_id)).await?;
     // what the engine answered goes in the reply only: status and fills are written by the consumer
     if let Some(answer) = engine_answer {
         order.status = answer.status;
@@ -2463,8 +2527,10 @@ pub async fn create_order(
 /// through the consumer. Only an order the engine accepted that hasn't ended can be cancelled
 pub async fn cancel_order(
     State(state): State<AppState>,
+    who: AuthUser,
     Path((user_id, order_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, StatusCode> {
+    check_user_path(&who, user_id, true)?;
     let (owner, market_symbol, submission, status) =
         sqlx::query_as::<_, (Uuid, String, Submission, Option<i16>)>(
             "SELECT o.user_id, m.symbol, o.submission, o.status \
@@ -2512,9 +2578,23 @@ pub async fn cancel_order(
     }
 }
 
-/// Returns an order by id. The submission comes from the backend's side, and the status from
-/// the engine.
+/// Returns an order by id, for its owner or an admin. Returns 404 for anyone else.
 pub async fn fetch_order(
+    State(state): State<AppState>,
+    who: AuthUser,
+    Path(order_id): Path<Uuid>,
+) -> Result<Json<Order>, StatusCode> {
+    check_owner(
+        &who,
+        order_owner(&state.pg_connections, order_id).await?,
+        false,
+    )?;
+    load_order(State(state), Path(order_id)).await
+}
+
+/// Loads an order by id with no permission check; callers must have made one. The submission
+/// comes from the backend's side, and the status from the engine.
+async fn load_order(
     State(state): State<AppState>,
     Path(order_id): Path<Uuid>,
 ) -> Result<Json<Order>, StatusCode> {
@@ -2558,9 +2638,11 @@ pub async fn fetch_order(
 /// Returns the page and the next cursor.
 pub async fn list_user_orders(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(user_id): Path<Uuid>,
     Query(query): Query<OrderQuery>,
 ) -> Result<Json<OrderPage>, StatusCode> {
+    check_user_path(&who, user_id, false)?;
     let limit = page_limit(query.limit)?;
 
     let (cursor_time, cursor_id) = parse_cursor_pg(query.cursor)?;
@@ -2662,6 +2744,7 @@ pub async fn list_user_orders(
 /// Returns the page and the next cursor.
 pub async fn list_market_orders(
     State(state): State<AppState>,
+    AdminUser(_): AdminUser,
     Path(symbol): Path<String>,
     Query(query): Query<MarketOrderQuery>,
 ) -> Result<Json<OrderPage>, StatusCode> {
@@ -2727,8 +2810,14 @@ pub async fn list_market_orders(
 /// Gives every trade an order took part in (as buyer or seller), oldest first.
 pub async fn list_order_trades(
     State(state): State<AppState>,
+    who: AuthUser,
     Path(order_id): Path<Uuid>,
 ) -> Result<Json<Vec<Trade>>, StatusCode> {
+    check_owner(
+        &who,
+        order_owner(&state.pg_connections, order_id).await?,
+        false,
+    )?;
     let market_id =
         sqlx::query_scalar::<_, i32>("SELECT market_id FROM orders WHERE order_id = $1")
             .bind(order_id)

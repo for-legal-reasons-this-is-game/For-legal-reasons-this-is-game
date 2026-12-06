@@ -20,7 +20,7 @@ COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/src ./src
 COPY backend/migrations ./migrations
 
-RUN cargo build --release --locked --bin backend
+RUN cargo build --release --locked --bin backend --bin consumer
 
 # ---- Runtime stage ----
 # No Infisical CLI: secrets arrive as env (e.g. K8s Secret via envFrom).
@@ -33,7 +33,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=builder /app/backend/target/release/backend ./backend
-RUN chown backend:backend ./backend
+COPY --from=builder /app/backend/target/release/consumer ./consumer
+RUN chown backend:backend ./backend ./consumer
 
 USER backend
 EXPOSE 8000

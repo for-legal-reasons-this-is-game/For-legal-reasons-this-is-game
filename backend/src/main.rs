@@ -3,8 +3,13 @@ use axum::{
     routing::{delete, get, patch, post},
 };
 
+use axum::middleware::from_fn_with_state;
 use backend::{
-    bootstrap, relay,
+    auth::{
+        AuthState, config::AuthConfig, extract::require_origin, session::connect_session_store,
+        session::session_layer,
+    },
+    bootstrap, live_trades, relay,
     service::EngineClient,
     v1::{self, AppState},
 };
@@ -46,6 +51,7 @@ async fn main() {
         .expect("Migration failed");
 
     let redis_url = env::var("REDIS_URL").expect("REDIS_URL must be set");
+    // Maybe unused, as we use fred for auth?
     let redis = connect_redis(&redis_url)
         .await
         .expect("Failed to connect to Redis");
@@ -54,11 +60,23 @@ async fn main() {
         env::var("ENGINE_URL").unwrap_or_else(|_| "http://tradingengine:50051".to_string());
     let engine_client = EngineClient::new(&engine_url).expect("Invalid ENGINE_URL");
 
+    // Login settings come from the environment. A missing one stops startup with its name.
+    let auth_config = AuthConfig::from_env().unwrap_or_else(|e| {
+        eprintln!("Auth configuration error: {e}");
+        std::process::exit(1);
+    });
+    let session_store = connect_session_store(&redis_url)
+        .await
+        .expect("Failed to connect session Redis");
+    let auth = Arc::new(AuthState::new(auth_config));
+
     let state = AppState {
         pg_connections,
         tb_client,
         redis,
         engine_client,
+        auth: auth.clone(),
+        live_trades: live_trades::LiveTrades::new(1024),
     };
 
     bootstrap::run(&state)
@@ -69,9 +87,13 @@ async fn main() {
     tokio::task::spawn(relay::relay_loop(state.clone()));
     tokio::task::spawn(relay::order_relay_loop(state.clone()));
     tokio::task::spawn(relay::market_relay_loop(state.clone()));
+    tokio::task::spawn(live_trades::run_listener(
+        state.pg_connections.clone(),
+        state.live_trades.clone(),
+    ));
 
     let v1 = Router::new()
-        .route("/users", post(v1::create_user))
+        .nest("/auth", backend::auth::handlers::router())
         .route("/users", get(v1::list_users))
         .route("/users/{user_id}/accounts", post(v1::create_account))
         .route("/users/{user_id}", get(v1::fetch_user))
@@ -104,11 +126,15 @@ async fn main() {
         .route("/markets/{symbol}/orders", get(v1::list_market_orders))
         .route("/markets/{symbol}/trades", get(v1::list_market_trades))
         .route("/markets/{symbol}/ticker", get(v1::fetch_market_ticker))
+        .route("/markets/{symbol}/ws", get(live_trades::market_ws))
         .route("/orders/{order_id}", get(v1::fetch_order))
         .route("/orders/{order_id}/trades", get(v1::list_order_trades))
         .with_state(state);
 
-    let router = Router::<()>::new().nest("/api/v1", v1);
+    let router = Router::<()>::new()
+        .nest("/api/v1", v1)
+        .layer(from_fn_with_state(auth.clone(), require_origin))
+        .layer(session_layer(&auth.config, session_store));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8000").await.unwrap();
     println!("Server running on 0.0.0.0:8000");
     axum::serve(listener, router)

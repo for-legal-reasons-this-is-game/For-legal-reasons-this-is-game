@@ -4,20 +4,28 @@
 //! 13), plus a redis for `AppState` (REDIS_URL, default port 6380 like scripts/integration-test.sh).
 //! Every test seeds its own ledgers, users and orders with fresh ids.
 
+mod common;
+
 use axum::Router;
+use axum::middleware::from_fn_with_state;
 use axum::routing::{delete, get, patch, post};
+use backend::auth::extract::require_origin;
+use backend::auth::policy::Role;
+use backend::auth::session::session_layer;
 use backend::domain::Submission;
 use backend::service::EngineClient;
 use backend::v1::{self, AppState, advance_order};
 use cn_tigerbeetle as tb;
+use common::auth::mint_session_in;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::OnceCell;
-use tonic::codegen::tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
+use tonic::codegen::tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status};
+use tower_sessions::MemoryStore;
 use uuid::Uuid;
 
 // --- helpers ----------------------------------------------------------------
@@ -427,14 +435,6 @@ impl TradingEngine for FakeEngine {
     ) -> Result<Response<proto::ModifyOrderResponse>, Status> {
         Err(Status::unimplemented("fake"))
     }
-
-    type SubscribeMarketDataStream = ReceiverStream<Result<proto::MarketDataItem, Status>>;
-    async fn subscribe_market_data(
-        &self,
-        _: Request<proto::SubscribeMarketDataRequest>,
-    ) -> Result<Response<Self::SubscribeMarketDataStream>, Status> {
-        Err(Status::unimplemented("fake"))
-    }
 }
 
 fn accepted() -> proto::PlaceOrderResponse {
@@ -496,12 +496,55 @@ async fn serve(fake: FakeEngine) -> EngineClient {
     EngineClient::new(&url).expect("engine url")
 }
 
+/// The `Origin` the test app accepts, set in [`app`].
+const ORIGIN: &str = "http://localhost:3000";
+
+/// Wraps a router that already has its state with the session layer and the Origin check, like
+/// `main.rs` does. Returns the wrapped router and the session store, so tests can mint sessions.
+fn with_auth(router: Router, state: &AppState) -> (Router, MemoryStore) {
+    let store = MemoryStore::default();
+    let router = router
+        .layer(from_fn_with_state(state.auth.clone(), require_origin))
+        .layer(session_layer(&state.auth.config, store.clone()));
+    (router, store)
+}
+
+/// A client that acts as `user` with `role`: it sends a fresh session cookie and the allowed
+/// `Origin` on every request.
+async fn acting_as(store: &MemoryStore, user: Uuid, role: Role) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        "Cookie",
+        mint_session_in(store, user, role).await.parse().unwrap(),
+    );
+    headers.insert("Origin", ORIGIN.parse().unwrap());
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .default_headers(headers)
+        .build()
+        .unwrap()
+}
+
 async fn app(pool: &PgPool, c: &Arc<tb::Client>, engine: EngineClient) -> AppState {
     AppState {
         pg_connections: pool.clone(),
         tb_client: c.clone(),
         redis: redis().await,
         engine_client: engine,
+        auth: Arc::new(backend::auth::AuthState::new(
+            backend::auth::config::AuthConfig {
+                issuer_url: "http://127.0.0.1:9/realms/none".into(),
+                client_id: "test".into(),
+                client_secret: "test".into(),
+                redirect_url: "http://localhost:3000/api/v1/auth/callback".into(),
+                frontend_url: "http://localhost:3000/".into(),
+                allowed_origin: "http://localhost:3000".into(),
+                cookie_secure: false,
+                session_idle: std::time::Duration::from_secs(1800),
+                session_max: std::time::Duration::from_secs(8 * 3600),
+            },
+        )),
+        live_trades: backend::live_trades::LiveTrades::new(16),
     }
 }
 
@@ -789,6 +832,7 @@ struct Env {
     w: World,
     p: Party,
     url: String,
+    store: MemoryStore,
     calls: Calls,
 }
 
@@ -801,7 +845,8 @@ async fn env(scripts: Vec<Script>) -> Env {
     let router = Router::new()
         .route("/users/{user_id}/orders", post(v1::create_order))
         .route("/orders/{order_id}", get(v1::fetch_order))
-        .with_state(state);
+        .with_state(state.clone());
+    let (router, store) = with_auth(router, &state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -811,6 +856,7 @@ async fn env(scripts: Vec<Script>) -> Env {
         w,
         p,
         url,
+        store,
         calls,
     }
 }
@@ -831,10 +877,8 @@ fn limit_buy(e: &Env, key: Uuid) -> Value {
 }
 
 async fn post_order(e: &Env, user: Uuid, body: &Value) -> (u16, Value) {
-    let res = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap()
+    let res = acting_as(&e.store, user, Role::User)
+        .await
         .post(format!("{}/users/{user}/orders", e.url))
         .json(body)
         .send()
@@ -845,7 +889,10 @@ async fn post_order(e: &Env, user: Uuid, body: &Value) -> (u16, Value) {
 }
 
 async fn get_order(e: &Env, order_id: &str) -> Value {
-    reqwest::get(format!("{}/orders/{order_id}", e.url))
+    acting_as(&e.store, Uuid::new_v4(), Role::Admin)
+        .await
+        .get(format!("{}/orders/{order_id}", e.url))
+        .send()
         .await
         .expect("get order")
         .json()
@@ -1459,6 +1506,7 @@ struct MarketEnv {
     pool: PgPool,
     state: AppState,
     url: String,
+    store: MemoryStore,
     calls: MarketCalls,
     base_symbol: String,
     quote_symbol: String,
@@ -1488,6 +1536,7 @@ async fn market_env(scripts: Vec<MarketScript>) -> MarketEnv {
         .route("/markets", post(v1::create_market))
         .route("/markets/{symbol}", patch(v1::update_market))
         .with_state(state.clone());
+    let (router, store) = with_auth(router, &state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -1495,6 +1544,7 @@ async fn market_env(scripts: Vec<MarketScript>) -> MarketEnv {
         pool,
         state,
         url,
+        store,
         calls,
         base_symbol,
         quote_symbol,
@@ -1521,10 +1571,8 @@ fn market_body(e: &MarketEnv, symbol: &str) -> Value {
 }
 
 async fn post_market(e: &MarketEnv, body: &Value) -> (u16, Value) {
-    let res = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap()
+    let res = acting_as(&e.store, Uuid::new_v4(), Role::Admin)
+        .await
         .post(format!("{}/markets", e.url))
         .json(body)
         .send()
@@ -1929,6 +1977,7 @@ struct CancelEnv {
     w: World,
     p: Party,
     url: String,
+    store: MemoryStore,
     calls: CancelCalls,
 }
 
@@ -1943,7 +1992,8 @@ async fn cancel_env(scripts: Vec<CancelScript>) -> CancelEnv {
             "/users/{user_id}/orders/{order_id}",
             delete(v1::cancel_order),
         )
-        .with_state(state);
+        .with_state(state.clone());
+    let (router, store) = with_auth(router, &state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -1953,6 +2003,7 @@ async fn cancel_env(scripts: Vec<CancelScript>) -> CancelEnv {
         w,
         p,
         url,
+        store,
         calls,
     }
 }
@@ -1977,10 +2028,8 @@ async fn set_order(pool: &PgPool, order: Uuid, submission: &'static str, status:
 }
 
 async fn delete_order(e: &CancelEnv, user: Uuid, order: Uuid) -> u16 {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap()
+    acting_as(&e.store, user, Role::User)
+        .await
         .delete(format!("{}/users/{user}/orders/{order}", e.url))
         .send()
         .await
@@ -2111,10 +2160,8 @@ async fn a_cancel_the_engine_cannot_take_returns_an_error_status() {
 // --- PATCH /markets/{symbol} -------------------------------------------------------------
 
 async fn patch_market(e: &MarketEnv, symbol: &str, body: &Value) -> (u16, Value) {
-    let res = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap()
+    let res = acting_as(&e.store, Uuid::new_v4(), Role::Admin)
+        .await
         .patch(format!("{}/markets/{symbol}", e.url))
         .json(body)
         .send()

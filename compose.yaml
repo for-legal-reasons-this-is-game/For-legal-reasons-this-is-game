@@ -54,6 +54,19 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       TB_CLUSTER_ID: ${TB_CLUSTER_ID}
       TB_IP_ADRESSES: ${TB_IP_ADRESSES}
+      # sessions (see backend-redis below)
+      REDIS_URL: redis://backend-redis:6379
+      # Keycloak login. OIDC_ISSUER_URL must be the address both the browser and this container
+      # can reach (see the keycloak service). The redirect, front end and origin are the address
+      # the browser uses for the front end (port 4343); nginx forwards /api to this container.
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://keycloak.localhost:8081/realms/e2e}
+      OIDC_CLIENT_ID: trading-app
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_REDIRECT_URL: http://localhost:4343/api/v1/auth/callback
+      FRONTEND_URL: http://localhost:4343/
+      ALLOWED_ORIGIN: http://localhost:4343
+      # plain http on localhost; a real deployment serves https and leaves this at its default (true)
+      COOKIE_SECURE: "false"
     volumes:
       - infisical_shared:/shared:ro
     networks:
@@ -69,6 +82,8 @@ services:
       tigerbeetle_0:
         condition: service_started
       tradingengine:
+        condition: service_healthy
+      backend-redis:
         condition: service_healthy
 
   tradingengine:
@@ -94,9 +109,38 @@ services:
       ROUTER_REDIS_URL: redis://tradingengine-redis:6379
       REDIS_URL: redis://tradingengine-redis:6379
       ENGINE_INSTANCE: tradingengine-0
+      # where the engine pushes its events (the consumer service below)
+      CONSUMER_URL: http://consumer:50052
     depends_on:
       tradingengine-redis:
         condition: service_healthy
+      consumer:
+        condition: service_started
+
+  # Settles the trades from the engines' event streams into TigerBeetle and Postgres
+  # (backend/src/bin/consumer.rs). Same image as the backend, different binary.
+  consumer:
+    container_name: consumer
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    # the TigerBeetle client needs io_uring, like the backend
+    security_opt:
+      - "seccomp=unconfined"
+    command: ["./consumer"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      TB_CLUSTER_ID: ${TB_CLUSTER_ID}
+      TB_IP_ADRESSES: ${TB_IP_ADRESSES}
+    networks:
+      - default
+      - tigerbeetle_net
+    depends_on:
+      db:
+        condition: service_healthy
+      tigerbeetle_0:
+        condition: service_started
 
   # the trading engine's own Redis, like k8s/redis_tradingengine_deployment.yaml:
   # append-only, so the state survives a Redis restart too
@@ -114,6 +158,79 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # the backend's own Redis: login sessions live here (the engine has its own, above)
+  backend-redis:
+    image: redis:7-alpine
+    container_name: backend-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  keycloak-db:
+    image: postgres:16-alpine
+    container_name: keycloak-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+      POSTGRES_DB: keycloak
+    volumes:
+      - keycloak_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Login server. It imports the `e2e` realm (keycloak/realm-e2e.json) on first start.
+  #
+  # The browser (through the published port) and the backend container (through the network
+  # alias) must use the same address, because the tokens name their issuer by it and the backend
+  # checks that. `*.localhost` names resolve to this machine in browsers, and the alias makes the
+  # same name resolve to this container inside the network. Keycloak listens on 8081 itself, so
+  # the port is the same on both sides.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: keycloak
+    command: start-dev --import-realm
+    restart: unless-stopped
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8081"
+      KC_HOSTNAME: http://keycloak.localhost:8081
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./keycloak/realm-e2e.json:/opt/keycloak/data/import/realm-e2e.json:ro
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000;
+          echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+          grep -q '"status": "UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
 
   db:
     image: postgres:16-alpine
@@ -207,3 +324,4 @@ volumes:
   # shared with the Infisical stack (also declared in secret_managment/docker-compose.yaml)
   infisical_shared:
   tradingengine_redis_data:
+  keycloak_pgdata:
