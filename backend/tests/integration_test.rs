@@ -6,7 +6,11 @@
 //! TigerBeetle + the backend and then run `cargo test --test integration_test`.
 //! Point the tests at a different host with `BACKEND_URL`.
 
+mod common;
+
+use backend::auth::policy::Role;
 use cn_tigerbeetle as tb;
+use common::auth::mint_session;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::time::Duration;
@@ -18,9 +22,32 @@ fn base() -> String {
     std::env::var("BACKEND_URL").unwrap_or_else(|_| "http://127.0.0.1:8000".to_string()) + "/api/v1"
 }
 
-fn client() -> reqwest::Client {
+/// The `Origin` the backend under test accepts on state-changing requests.
+fn allowed_origin() -> String {
+    std::env::var("ALLOWED_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_string())
+}
+
+/// A client logged in as an admin: its requests carry a fresh admin session cookie and the
+/// allowed `Origin`. Admins can read everything and manage ledgers, markets and deposits; use
+/// [`user_client`] for actions that belong to one user.
+async fn client() -> reqwest::Client {
+    client_with_cookie(&mint_session(&redis_url(), Uuid::new_v4(), Role::Admin).await)
+}
+
+/// A client logged in as the regular user `user_id` (an id; the user need not exist).
+async fn user_client(user_id: &str) -> reqwest::Client {
+    let id = Uuid::parse_str(user_id).expect("user id");
+    client_with_cookie(&mint_session(&redis_url(), id, Role::User).await)
+}
+
+/// A client that sends `cookie` and the allowed `Origin` on every request.
+fn client_with_cookie(cookie: &str) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("Cookie", cookie.parse().expect("cookie header"));
+    headers.insert("Origin", allowed_origin().parse().expect("origin header"));
     reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
+        .default_headers(headers)
         .build()
         .expect("build client")
 }
@@ -49,20 +76,14 @@ async fn expect_status(res: reqwest::Response, want: u16) -> Value {
     }
 }
 
-async fn create_user(c: &reqwest::Client) -> String {
-    let name = unique("user");
-    let body = expect_status(
-        c.post(format!("{}/users", base()))
-            .json(&json!({ "name": name }))
-            .send()
-            .await
-            .expect("send create user"),
-        201,
-    )
-    .await;
-    body["user_id"]
-        .as_str()
-        .expect("user_id in body")
+/// Inserts a user straight into Postgres (users now come from Keycloak, so the API cannot create
+/// them) and returns its id.
+async fn create_user() -> String {
+    sqlx::query_scalar::<_, Uuid>("INSERT INTO users (user_name) VALUES ($1) RETURNING user_id")
+        .bind(unique("user"))
+        .fetch_one(&pg().await)
+        .await
+        .expect("insert user")
         .to_string()
 }
 
@@ -96,8 +117,9 @@ async fn set_ledger_enabled(c: &reqwest::Client, symbol: &str, enabled: bool) {
 /// POSTs an account and returns `(status, body)`. The handler answers 201 when
 /// it manages to create the TigerBeetle account inline (within its 500ms
 /// budget) and 202 when it defers to the relay, so callers must accept both.
-async fn create_account(c: &reqwest::Client, user_id: &str, ledger_symbol: &str) -> (u16, Value) {
-    let res = c
+async fn create_account(user_id: &str, ledger_symbol: &str) -> (u16, Value) {
+    let res = user_client(user_id)
+        .await
         .post(format!("{}/users/{user_id}/accounts", base()))
         .json(&json!({
             "name": unique("account"),
@@ -135,27 +157,9 @@ async fn wait_for_active(c: &reqwest::Client, account_id: &str) -> Value {
 // --- users ----------------------------------------------------------------
 
 #[tokio::test]
-async fn create_user_returns_201_with_body() {
-    let c = client();
-    let name = unique("ada");
-    let body = expect_status(
-        c.post(format!("{}/users", base()))
-            .json(&json!({ "name": name }))
-            .send()
-            .await
-            .unwrap(),
-        201,
-    )
-    .await;
-
-    assert!(Uuid::parse_str(body["user_id"].as_str().unwrap()).is_ok());
-    assert_eq!(body["user_name"], name);
-}
-
-#[tokio::test]
 async fn fetch_user_returns_created_user() {
-    let c = client();
-    let id = create_user(&c).await;
+    let c = client().await;
+    let id = create_user().await;
 
     let body = expect_status(
         c.get(format!("{}/users/{id}", base()))
@@ -170,8 +174,8 @@ async fn fetch_user_returns_created_user() {
 
 #[tokio::test]
 async fn list_users_includes_created_user() {
-    let c = client();
-    let id = create_user(&c).await;
+    let c = client().await;
+    let id = create_user().await;
 
     let body = expect_status(
         c.get(format!("{}/users", base())).send().await.unwrap(),
@@ -184,7 +188,7 @@ async fn list_users_includes_created_user() {
 
 #[tokio::test]
 async fn fetch_unknown_user_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/users/{}", base(), Uuid::new_v4()))
         .send()
@@ -195,7 +199,7 @@ async fn fetch_unknown_user_returns_404() {
 
 #[tokio::test]
 async fn fetch_user_with_malformed_uuid_returns_400() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/users/not-a-uuid", base()))
         .send()
@@ -205,22 +209,8 @@ async fn fetch_user_with_malformed_uuid_returns_400() {
 }
 
 #[tokio::test]
-async fn create_user_without_name_returns_422() {
-    let c = client();
-    let res = c
-        .post(format!("{}/users", base()))
-        .json(&json!({}))
-        .send()
-        .await
-        .unwrap();
-    expect_status(res, 422).await;
-}
-
-// --- ledgers --------------------------------------------------------------
-
-#[tokio::test]
 async fn list_ledgers_includes_seeded_ledgers() {
-    let c = client();
+    let c = client().await;
     let body = expect_status(
         c.get(format!("{}/ledgers", base())).send().await.unwrap(),
         200,
@@ -244,7 +234,7 @@ async fn list_ledgers_includes_seeded_ledgers() {
 
 #[tokio::test]
 async fn fetch_ledger_by_symbol_returns_it() {
-    let c = client();
+    let c = client().await;
     let body = expect_status(
         c.get(format!("{}/ledgers/USD", base()))
             .send()
@@ -259,7 +249,7 @@ async fn fetch_ledger_by_symbol_returns_it() {
 
 #[tokio::test]
 async fn fetch_unknown_ledger_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/ledgers/{}", base(), unique_symbol()))
         .send()
@@ -270,7 +260,7 @@ async fn fetch_unknown_ledger_returns_404() {
 
 #[tokio::test]
 async fn create_ledger_returns_201_and_is_visible() {
-    let c = client();
+    let c = client().await;
     let symbol = unique_symbol();
     let name = unique("ledger");
 
@@ -303,7 +293,7 @@ async fn create_ledger_returns_201_and_is_visible() {
 
 #[tokio::test]
 async fn create_ledger_with_duplicate_symbol_returns_409() {
-    let c = client();
+    let c = client().await;
     let symbol = create_ledger(&c, 2).await;
 
     let res = c
@@ -317,7 +307,7 @@ async fn create_ledger_with_duplicate_symbol_returns_409() {
 
 #[tokio::test]
 async fn create_ledger_with_decimals_out_of_range_returns_400() {
-    let c = client();
+    let c = client().await;
     let res = c
         .post(format!("{}/ledgers", base()))
         .json(&json!({ "symbol": unique_symbol(), "name": unique("bad"), "decimals": 25 }))
@@ -329,7 +319,7 @@ async fn create_ledger_with_decimals_out_of_range_returns_400() {
 
 #[tokio::test]
 async fn create_ledger_missing_field_returns_422() {
-    let c = client();
+    let c = client().await;
     let res = c
         .post(format!("{}/ledgers", base()))
         .json(&json!({ "symbol": unique_symbol() }))
@@ -341,7 +331,7 @@ async fn create_ledger_missing_field_returns_422() {
 
 #[tokio::test]
 async fn set_ledger_enabled_toggles_flag() {
-    let c = client();
+    let c = client().await;
     let symbol = create_ledger(&c, 2).await;
 
     let disabled = expect_status(
@@ -379,7 +369,7 @@ async fn set_ledger_enabled_toggles_flag() {
 
 #[tokio::test]
 async fn set_enabled_on_unknown_ledger_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = c
         .patch(format!("{}/ledgers/{}", base(), unique_symbol()))
         .json(&json!({ "enabled": false }))
@@ -393,11 +383,11 @@ async fn set_enabled_on_unknown_ledger_returns_404() {
 
 #[tokio::test]
 async fn create_account_eventually_activates() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let symbol = create_ledger(&c, 2).await;
 
-    let (status, body) = create_account(&c, &user_id, &symbol).await;
+    let (status, body) = create_account(&user_id, &symbol).await;
     assert!(
         status == 201 || status == 202,
         "unexpected status {status}; body {body}"
@@ -414,36 +404,34 @@ async fn create_account_eventually_activates() {
 
 #[tokio::test]
 async fn create_account_with_unknown_ledger_returns_404() {
-    let c = client();
-    let user_id = create_user(&c).await;
-    let (status, _) = create_account(&c, &user_id, &unique_symbol()).await;
+    let user_id = create_user().await;
+    let (status, _) = create_account(&user_id, &unique_symbol()).await;
     assert_eq!(status, 404);
 }
 
 #[tokio::test]
 async fn create_account_on_disabled_ledger_returns_400() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let symbol = create_ledger(&c, 2).await;
     set_ledger_enabled(&c, &symbol, false).await;
 
-    let (status, _) = create_account(&c, &user_id, &symbol).await;
+    let (status, _) = create_account(&user_id, &symbol).await;
     assert_eq!(status, 400);
 }
 
 #[tokio::test]
 async fn create_account_for_unknown_user_returns_404() {
-    let c = client();
     // USD is seeded and enabled; the failure must come from the user FK.
-    let (status, _) = create_account(&c, &Uuid::new_v4().to_string(), "USD").await;
+    let (status, _) = create_account(&Uuid::new_v4().to_string(), "USD").await;
     assert_eq!(status, 404);
 }
 
 #[tokio::test]
 async fn create_account_ignores_client_code_type() {
-    let c = client();
-    let user_id = create_user(&c).await;
-    let res = c
+    let user_id = create_user().await;
+    let res = user_client(&user_id)
+        .await
         .post(format!("{}/users/{user_id}/accounts", base()))
         .json(&json!({ "name": unique("acc"), "ledger_symbol": "USD", "code_type": 3 }))
         .send()
@@ -460,8 +448,8 @@ async fn create_account_ignores_client_code_type() {
 
 #[tokio::test]
 async fn create_account_missing_field_returns_422() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let res = c
         .post(format!("{}/users/{user_id}/accounts", base()))
         .json(&json!({ "name": unique("acc") }))
@@ -473,10 +461,10 @@ async fn create_account_missing_field_returns_422() {
 
 #[tokio::test]
 async fn fetch_account_returns_it() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let symbol = create_ledger(&c, 2).await;
-    let (_, body) = create_account(&c, &user_id, &symbol).await;
+    let (_, body) = create_account(&user_id, &symbol).await;
     let account_id = body["account_id"].as_str().unwrap().to_string();
 
     let fetched = expect_status(
@@ -494,7 +482,7 @@ async fn fetch_account_returns_it() {
 
 #[tokio::test]
 async fn fetch_unknown_account_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/accounts/{}", base(), Uuid::new_v4()))
         .send()
@@ -505,7 +493,7 @@ async fn fetch_unknown_account_returns_404() {
 
 #[tokio::test]
 async fn fetch_account_with_malformed_uuid_returns_400() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/accounts/nope", base()))
         .send()
@@ -518,10 +506,10 @@ async fn fetch_account_with_malformed_uuid_returns_400() {
 
 #[tokio::test]
 async fn fetch_position_of_fresh_account_is_all_zero() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let symbol = create_ledger(&c, 2).await;
-    let (_, body) = create_account(&c, &user_id, &symbol).await;
+    let (_, body) = create_account(&user_id, &symbol).await;
     let account_id = body["account_id"].as_str().unwrap().to_string();
 
     wait_for_active(&c, &account_id).await;
@@ -553,7 +541,7 @@ async fn fetch_position_of_fresh_account_is_all_zero() {
 
 #[tokio::test]
 async fn fetch_position_of_unknown_account_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/accounts/{}/position", base(), Uuid::new_v4()))
         .send()
@@ -564,7 +552,7 @@ async fn fetch_position_of_unknown_account_returns_404() {
 
 #[tokio::test]
 async fn fetch_position_with_malformed_uuid_returns_400() {
-    let c = client();
+    let c = client().await;
     let res = c
         .get(format!("{}/accounts/xyz/position", base()))
         .send()
@@ -644,8 +632,8 @@ async fn assert_system_accounts_ready(pool: &PgPool, tb: &tb::Client, symbol: &s
 }
 
 async fn create_active_account(c: &reqwest::Client, symbol: &str) -> (u128, u32) {
-    let user_id = create_user(c).await;
-    let (_, body) = create_account(c, &user_id, symbol).await;
+    let user_id = create_user().await;
+    let (_, body) = create_account(&user_id, symbol).await;
     let account_id = body["account_id"].as_str().expect("account_id").to_string();
     let ledger_id = body["account_ledger_id"]
         .as_u64()
@@ -675,7 +663,7 @@ async fn seeded_ledgers_have_system_accounts() {
 
 #[tokio::test]
 async fn create_ledger_creates_system_accounts() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let tb = tb_client();
     let symbol = create_ledger(&c, 2).await;
@@ -684,7 +672,7 @@ async fn create_ledger_creates_system_accounts() {
 
 #[tokio::test]
 async fn create_ledger_marks_system_outbox_rows_processed() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let symbol = create_ledger(&c, 2).await;
     let processed: i64 = sqlx::query_scalar(
@@ -702,7 +690,7 @@ async fn create_ledger_marks_system_outbox_rows_processed() {
 
 #[tokio::test]
 async fn user_account_cannot_overdraw() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let tb = tb_client();
     let symbol = create_ledger(&c, 2).await;
@@ -732,7 +720,7 @@ async fn user_account_cannot_overdraw() {
 
 #[tokio::test]
 async fn source_account_funds_user_and_goes_negative() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let tb = tb_client();
     let symbol = create_ledger(&c, 2).await;
@@ -825,7 +813,7 @@ async fn funded_ledger_account(c: &reqwest::Client) -> (String, u128) {
 
 #[tokio::test]
 async fn deposit_credits_account_and_shows_in_position() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
 
     let body = expect_status(
@@ -851,7 +839,7 @@ async fn deposit_credits_account_and_shows_in_position() {
 
 #[tokio::test]
 async fn deposit_retry_with_same_key_returns_200_and_credits_once() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     let key = Uuid::new_v4();
 
@@ -872,7 +860,7 @@ async fn deposit_retry_with_same_key_returns_200_and_credits_once() {
 
 #[tokio::test]
 async fn deposit_with_reused_key_and_different_amount_returns_409() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     let key = Uuid::new_v4();
 
@@ -882,7 +870,7 @@ async fn deposit_with_reused_key_and_different_amount_returns_409() {
 
 #[tokio::test]
 async fn deposit_with_invalid_key_or_amount_returns_400() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
 
     expect_status(post_deposit(&c, account, Uuid::nil(), "1.00").await, 400).await;
@@ -893,7 +881,7 @@ async fn deposit_with_invalid_key_or_amount_returns_400() {
 
 #[tokio::test]
 async fn deposit_missing_amount_returns_422() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     let res = c
         .post(account_url(account, "/deposit"))
@@ -906,14 +894,14 @@ async fn deposit_missing_amount_returns_422() {
 
 #[tokio::test]
 async fn deposit_into_unknown_account_returns_404() {
-    let c = client();
+    let c = client().await;
     let res = post_deposit(&c, Uuid::new_v4().as_u128(), Uuid::new_v4(), "1.00").await;
     expect_status(res, 404).await;
 }
 
 #[tokio::test]
 async fn deposit_into_system_account_returns_403() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let symbol = create_ledger(&c, 2).await;
     let source = system_account_id(&pool, &symbol, 3).await;
@@ -922,7 +910,7 @@ async fn deposit_into_system_account_returns_403() {
 
 #[tokio::test]
 async fn deposit_into_disabled_ledger_returns_400() {
-    let c = client();
+    let c = client().await;
     let (symbol, account) = funded_ledger_account(&c).await;
     set_ledger_enabled(&c, &symbol, false).await;
     expect_status(post_deposit(&c, account, Uuid::new_v4(), "1.00").await, 400).await;
@@ -930,7 +918,7 @@ async fn deposit_into_disabled_ledger_returns_400() {
 
 #[tokio::test]
 async fn transfers_of_fresh_account_are_empty() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     let body = expect_status(
         c.get(account_url(account, "/transfers"))
@@ -946,7 +934,7 @@ async fn transfers_of_fresh_account_are_empty() {
 
 #[tokio::test]
 async fn transfers_list_deposits_newest_first() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     expect_status(post_deposit(&c, account, Uuid::new_v4(), "1.00").await, 201).await;
     expect_status(post_deposit(&c, account, Uuid::new_v4(), "2.00").await, 201).await;
@@ -972,7 +960,7 @@ async fn transfers_list_deposits_newest_first() {
 
 #[tokio::test]
 async fn transfers_paginate_with_cursor() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
     for amount in ["1.00", "2.00", "3.00"] {
         expect_status(post_deposit(&c, account, Uuid::new_v4(), amount).await, 201).await;
@@ -1014,7 +1002,7 @@ async fn transfers_paginate_with_cursor() {
 
 #[tokio::test]
 async fn transfers_reject_bad_limit_cursor_and_unknown_account() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
 
     let res = c
@@ -1045,12 +1033,19 @@ async fn transfers_reject_bad_limit_cursor_and_unknown_account() {
     expect_status(res, 404).await;
 }
 
-async fn post_account_action(
-    c: &reqwest::Client,
-    account: u128,
-    action: &str,
-) -> reqwest::Response {
-    c.post(account_url(account, &format!("/{action}")))
+/// POSTs `/accounts/{id}/{action}` as the account's owner (a made-up user when the account does
+/// not exist).
+async fn post_account_action(account: u128, action: &str) -> reqwest::Response {
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT account_user_id FROM accounts WHERE account_id = $1")
+            .bind(Uuid::from_u128(account))
+            .fetch_optional(&pg().await)
+            .await
+            .expect("look up account owner");
+    let owner = owner.unwrap_or_else(Uuid::new_v4).to_string();
+    user_client(&owner)
+        .await
+        .post(account_url(account, &format!("/{action}")))
         .send()
         .await
         .expect("send account action")
@@ -1058,11 +1053,11 @@ async fn post_account_action(
 
 #[tokio::test]
 async fn close_account_blocks_deposits_until_reopened() {
-    let c = client();
+    let c = client().await;
     let tb = tb_client();
     let (_, account) = funded_ledger_account(&c).await;
 
-    expect_status(post_account_action(&c, account, "close").await, 204).await;
+    expect_status(post_account_action(account, "close").await, 204).await;
     let found = tb
         .lookup_accounts(&[account])
         .await
@@ -1073,7 +1068,7 @@ async fn close_account_blocks_deposits_until_reopened() {
     );
     expect_status(post_deposit(&c, account, Uuid::new_v4(), "1.00").await, 409).await;
 
-    expect_status(post_account_action(&c, account, "reopen").await, 204).await;
+    expect_status(post_account_action(account, "reopen").await, 204).await;
     let found = tb
         .lookup_accounts(&[account])
         .await
@@ -1084,33 +1079,32 @@ async fn close_account_blocks_deposits_until_reopened() {
 
 #[tokio::test]
 async fn close_and_reopen_are_idempotent() {
-    let c = client();
+    let c = client().await;
     let (_, account) = funded_ledger_account(&c).await;
 
     // reopening an account that is already open is a no-op
-    expect_status(post_account_action(&c, account, "reopen").await, 204).await;
-    expect_status(post_account_action(&c, account, "close").await, 204).await;
-    expect_status(post_account_action(&c, account, "close").await, 204).await;
-    expect_status(post_account_action(&c, account, "reopen").await, 204).await;
-    expect_status(post_account_action(&c, account, "reopen").await, 204).await;
+    expect_status(post_account_action(account, "reopen").await, 204).await;
+    expect_status(post_account_action(account, "close").await, 204).await;
+    expect_status(post_account_action(account, "close").await, 204).await;
+    expect_status(post_account_action(account, "reopen").await, 204).await;
+    expect_status(post_account_action(account, "reopen").await, 204).await;
 }
 
 #[tokio::test]
 async fn close_and_reopen_unknown_account_return_404() {
-    let c = client();
     let unknown = Uuid::new_v4().as_u128();
-    expect_status(post_account_action(&c, unknown, "close").await, 404).await;
-    expect_status(post_account_action(&c, unknown, "reopen").await, 404).await;
+    expect_status(post_account_action(unknown, "close").await, 404).await;
+    expect_status(post_account_action(unknown, "reopen").await, 404).await;
 }
 
 #[tokio::test]
 async fn close_and_reopen_system_account_return_403() {
-    let c = client();
+    let c = client().await;
     let pool = pg().await;
     let symbol = create_ledger(&c, 2).await;
     let fee = system_account_id(&pool, &symbol, 2).await;
-    expect_status(post_account_action(&c, fee, "close").await, 403).await;
-    expect_status(post_account_action(&c, fee, "reopen").await, 403).await;
+    expect_status(post_account_action(fee, "close").await, 403).await;
+    expect_status(post_account_action(fee, "reopen").await, 403).await;
 }
 
 // --- markets, orders, trades, ticker -------------------------------------------
@@ -1130,14 +1124,14 @@ async fn get_json(c: &reqwest::Client, path: &str, query: &[(&str, &str)], want:
 
 #[tokio::test]
 async fn list_markets_returns_an_array() {
-    let c = client();
+    let c = client().await;
     let body = get_json(&c, "/markets", &[], 200).await;
     assert!(body.is_array());
 }
 
 #[tokio::test]
 async fn unknown_market_returns_404_on_every_market_route() {
-    let c = client();
+    let c = client().await;
     for suffix in ["", "/orders", "/trades", "/ticker"] {
         get_json(&c, &format!("/markets/NOPE-NOPE{suffix}"), &[], 404).await;
     }
@@ -1145,21 +1139,21 @@ async fn unknown_market_returns_404_on_every_market_route() {
 
 #[tokio::test]
 async fn fetch_order_unknown_and_malformed() {
-    let c = client();
+    let c = client().await;
     get_json(&c, &format!("/orders/{}", Uuid::new_v4()), &[], 404).await;
     get_json(&c, "/orders/not-a-uuid", &[], 400).await;
 }
 
 #[tokio::test]
 async fn order_trades_of_unknown_order_returns_404() {
-    let c = client();
+    let c = client().await;
     get_json(&c, &format!("/orders/{}/trades", Uuid::new_v4()), &[], 404).await;
 }
 
 #[tokio::test]
 async fn user_without_orders_gets_an_empty_page() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let page = get_json(&c, &format!("/users/{user_id}/orders"), &[], 200).await;
     assert_eq!(page["items"], json!([]));
     assert!(page["next_cursor"].is_null());
@@ -1167,8 +1161,8 @@ async fn user_without_orders_gets_an_empty_page() {
 
 #[tokio::test]
 async fn user_orders_validate_inputs() {
-    let c = client();
-    let user_id = create_user(&c).await;
+    let c = client().await;
+    let user_id = create_user().await;
     let path = format!("/users/{user_id}/orders");
 
     get_json(&c, &path, &[("limit", "0")], 400).await;

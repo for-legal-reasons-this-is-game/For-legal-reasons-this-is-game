@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { CreateUser } from "./user/CreateUser";
+import { LoginGate } from "./auth/LoginGate";
+import type { Me } from "./types/Me";
 import { ListUsers } from "./user/ListUsers";
 import { ListUserOrders } from "./user/ListUserOrders";
 
@@ -16,9 +17,10 @@ import { ListMarkets } from "./market/ListMarkets";
 
 import { OrderLookup } from "./order/OrderLookup";
 
-function App() {
-    const [userID, setUserID] = useState<string>("");
-    const [createUser, setCreateUser] = useState(false);
+// Everything that needs a logged-in user. `me` is who they are: their id is used for their own
+// orders and accounts, and their role decides which admin buttons show.
+function Panel({ me }: { me: Me }) {
+    const isAdmin = me.role === "admin";
     const [users, setUsers] = useState(false);
     const [createAccount, setCreateAccount] = useState(false);
     const [createLedger, setCreateLedger] = useState(false);
@@ -32,19 +34,16 @@ function App() {
 
     return (
         <div>
-            {userID ? <h3>Hello, user _{userID}_</h3> : ""}
-            <button
-                style={{ background: createUser ? "green" : "grey" }}
-                onClick={() => setCreateUser(!createUser)}>
-                Create User
-            </button>
-            <br />
-            <button
-                style={{ background: users ? "green" : "grey" }}
-                onClick={() => setUsers(!users)}>
-                List Users
-            </button>
-            <br />
+            {isAdmin && (
+                <>
+                    <button
+                        style={{ background: users ? "green" : "grey" }}
+                        onClick={() => setUsers(!users)}>
+                        List Users
+                    </button>
+                    <br />
+                </>
+            )}
             <button
                 style={{ background: userOrders ? "green" : "grey" }}
                 onClick={() => setUserOrders(!userOrders)}>
@@ -65,12 +64,16 @@ function App() {
             </button>
             <br />
             <br />
-            <button
-                style={{ background: createLedger ? "green" : "grey" }}
-                onClick={() => setCreateLedger(!createLedger)}>
-                Create Ledger
-            </button>
-            <br />
+            {isAdmin && (
+                <>
+                    <button
+                        style={{ background: createLedger ? "green" : "grey" }}
+                        onClick={() => setCreateLedger(!createLedger)}>
+                        Create Ledger
+                    </button>
+                    <br />
+                </>
+            )}
             <button
                 style={{ background: ledgers ? "green" : "grey" }}
                 onClick={() => setLedgers(!ledgers)}>
@@ -103,12 +106,11 @@ function App() {
                 Order Lookup
             </button>
             <br />
-            {createUser && <CreateUser />}
-            {users && <ListUsers setUserID={setUserID} />}
-            {userOrders && <ListUserOrders userID={userID} />}
-            {createAccount && <CreateAccount userID={userID} />}
+            {isAdmin && users && <ListUsers />}
+            {userOrders && <ListUserOrders userID={me.user_id} />}
+            {createAccount && <CreateAccount userID={me.user_id} />}
             {account && <AccountLookup />}
-            {createLedger && <CreateLedger />}
+            {isAdmin && createLedger && <CreateLedger />}
             {ledgers && <ListLedgers />}
             {ledger && <LedgerLookup />}
             {marketLookup && <MarketLookup />}
@@ -116,6 +118,11 @@ function App() {
             {orderLookup && <OrderLookup />}
         </div>
     );
+}
+
+// The whole app: the login screen until someone is logged in, then the panel.
+function App() {
+    return <LoginGate>{(me) => <Panel me={me} />}</LoginGate>;
 }
 
 export default App;

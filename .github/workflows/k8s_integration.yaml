@@ -117,10 +117,10 @@ jobs:
           # Kubernetes "Ready" does not mean the backend finished its
           # migrations, so wait for the API itself.
           for _ in $(seq 1 60); do
-            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/users || true)" = "200" ] && break
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/markets || true)" = "200" ] && break
             sleep 1
           done
-          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/users)" = "200" ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/markets)" = "200" ]
 
           cd backend
           export BACKEND_URL=http://127.0.0.1:8000
@@ -128,7 +128,9 @@ jobs:
           export REDIS_URL=redis://127.0.0.1:6379
           export TB_CLUSTER_ID=0
           export TB_IP_ADRESSES=127.0.0.1:3000
-          cargo test --locked --test integration_test
+          # must match ALLOWED_ORIGIN in backend/k8s/secret.yaml
+          export ALLOWED_ORIGIN=http://localhost:3000
+          cargo test --locked --test integration_test --test auth_routes_test
 
       - name: dump cluster state
         if: failure()

@@ -8,7 +8,7 @@ import type { Position } from "../types/Position";
 import type { Ledger } from "../types/Ledger";
 import type { LedgerPayload } from "../types/LedgerPayload";
 import type { LedgerEnabledPayload } from "../types/LedgerEnabledPayload";
-import type { UserPayload } from "../types/UserPayload";
+import type { Me } from "../types/Me";
 import type { DepositPayload } from "../types/DepositPayload";
 import type { Transfer } from "../types/Transfer";
 import type { TransferQuery } from "../types/TransferQuery";
@@ -46,10 +46,13 @@ function toQueryString(query: Record<string, string | number | null>): string {
 }
 
 export const api = {
+    auth: {
+        me: () => http.get<Me>("/auth/me"),
+        logout: () => http.post<void>("/auth/logout"),
+    },
     users: {
         list: () => http.get<User[]>("/users"),
         get: (userId: string) => http.get<User>(`/users/${seg(userId)}`),
-        create: (payload: UserPayload) => http.post<User>("/users", payload),
         createAccount: (userId: string, payload: AccountPayload) =>
             http.post<Account>(`/users/${seg(userId)}/accounts`, payload),
         orders: (userId: string, query: OrderQuery) =>

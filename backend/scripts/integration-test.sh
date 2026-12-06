@@ -35,6 +35,16 @@ ENGINE_PORT="${ENGINE_PORT:-50051}"
 ENGINE_URL="${ENGINE_URL:-http://127.0.0.1:${ENGINE_PORT}}"
 export ENGINE_URL
 
+# Login settings. No Keycloak runs here: the tests mint their own sessions in Redis, so the OIDC
+# values only need to be well-formed. ALLOWED_ORIGIN is also what the tests send as their Origin.
+export OIDC_ISSUER_URL="${OIDC_ISSUER_URL:-http://127.0.0.1:9/realms/none}"
+export OIDC_CLIENT_ID="${OIDC_CLIENT_ID:-trading-app}"
+export OIDC_CLIENT_SECRET="${OIDC_CLIENT_SECRET:-integration-test-secret}"
+export OIDC_REDIRECT_URL="${OIDC_REDIRECT_URL:-http://localhost:3000/api/v1/auth/callback}"
+export FRONTEND_URL="${FRONTEND_URL:-http://localhost:3000/}"
+export ALLOWED_ORIGIN="${ALLOWED_ORIGIN:-http://localhost:3000}"
+export COOKIE_SECURE="${COOKIE_SECURE:-false}"
+
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 SERVER_LOG="$(mktemp)"
 BACKEND_PID=""
@@ -221,7 +231,7 @@ for _ in $(seq 1 60); do
     echo "backend process exited early" >&2
     exit 1
   fi
-  if [[ "$(http_status /api/v1/users || true)" == "200" ]]; then
+  if [[ "$(http_status /api/v1/markets || true)" == "200" ]]; then
     ready=true
     break
   fi
@@ -229,13 +239,13 @@ for _ in $(seq 1 60); do
 done
 if [[ "$ready" != "true" ]]; then
   echo "backend did not become ready in time; last response:" >&2
-  http_dump /api/v1/users >&2
+  http_dump /api/v1/markets >&2
   exit 1
 fi
 
 # --- tests ---------------------------------------------------------------
 echo "==> running integration tests"
-DATABASE_URL="$DATABASE_URL" cargo test --locked --test integration_test
+DATABASE_URL="$DATABASE_URL" cargo test --locked --test integration_test --test auth_routes_test
 
 echo "==> running consumer tests"
 DATABASE_URL="$DATABASE_URL" cargo test --locked --test consumer_test

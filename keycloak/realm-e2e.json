@@ -2,7 +2,8 @@
   "realm": "e2e",
   "enabled": true,
   "sslRequired": "none",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
+  "verifyEmail": false,
   "roles": {
     "realm": [
       { "name": "user" },
@@ -11,19 +12,19 @@
   },
   "clients": [
     {
-      "clientId": "frontend",
+      "clientId": "trading-app",
       "enabled": true,
       "protocol": "openid-connect",
-      "publicClient": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "e2e-app-secret",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
       "redirectUris": [
-        "http://localhost:8080/*",
-        "http://localhost:3000/*"
-      ],
-      "webOrigins": [
-        "http://localhost:8080",
-        "http://localhost:3000"
+        "http://localhost:4343/api/v1/auth/callback",
+        "http://localhost:5173/api/v1/auth/callback",
+        "http://localhost:8000/api/v1/auth/callback"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
@@ -47,6 +48,8 @@
       "enabled": true,
       "emailVerified": true,
       "email": "e2e-user@example.com",
+      "firstName": "E2E",
+      "lastName": "User",
       "credentials": [
         {
           "type": "password",
@@ -55,6 +58,22 @@
         }
       ],
       "realmRoles": ["user"]
+    },
+    {
+      "username": "e2e-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "e2e-admin@example.com",
+      "firstName": "E2E",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "e2e-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["user", "admin"]
     }
   ]
 }
