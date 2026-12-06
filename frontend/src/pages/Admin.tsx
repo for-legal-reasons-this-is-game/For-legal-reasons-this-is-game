@@ -52,7 +52,7 @@ function CreateLedger() {
                     <input className="input" inputMode="numeric" value={decimals} onChange={(e) => setDecimals(e.target.value)} />
                 </label>
             </div>
-            <button className="btn btn-gold" disabled={!valid || create.isPending}>
+            <button className="btn btn-go" disabled={!valid || create.isPending}>
                 {create.isPending ? "Adding…" : "Add asset"}
             </button>
             {create.isSuccess && <div className="msg msg-ok">Added {create.data.symbol}.</div>}
@@ -191,7 +191,7 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
                     <input className="input" inputMode="numeric" value={taker} onChange={(e) => setTaker(e.target.value)} />
                 </label>
             </div>
-            <button className="btn btn-gold" disabled={!valid || create.isPending}>
+            <button className="btn btn-go" disabled={!valid || create.isPending}>
                 {create.isPending ? "Opening…" : `Open ${symbol || "market"}`}
             </button>
             {create.isSuccess && <div className="msg msg-ok">Opened {create.data.symbol}. It will start trading shortly.</div>}
@@ -308,7 +308,7 @@ function MarketRow({ market }: { market: Market }) {
                                     <input className="input" inputMode="numeric" value={taker} onChange={(e) => setTaker(e.target.value)} />
                                 </label>
                             </div>
-                            <button className="btn btn-gold" disabled={patch.isPending}>
+                            <button className="btn btn-go" disabled={patch.isPending}>
                                 {patch.isPending ? "Saving…" : "Save changes"}
                             </button>
                             {patch.isSuccess && <span className="msg msg-ok">Saved.</span>}

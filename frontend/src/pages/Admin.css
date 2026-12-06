@@ -1,7 +1,7 @@
 .adm-section { display: grid; gap: 1.25rem; }
-.adm-h { font-family: var(--display); font-weight: 400; font-size: var(--step-2); }
+.adm-h { font-family: var(--display); font-weight: 800; font-size: var(--step-2); letter-spacing: -0.035em; }
 .adm-form { display: grid; gap: 0.9rem; }
-.adm-form h2 { font-family: var(--display); font-weight: 400; font-size: var(--step-1); }
+.adm-form h2 { font-family: var(--display); font-weight: 800; font-size: var(--step-1); letter-spacing: -0.03em; }
 .adm-form .btn { justify-self: start; }
 .adm-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem; }
 .adm-select { width: auto; min-width: 9rem; }

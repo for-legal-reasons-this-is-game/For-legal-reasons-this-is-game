@@ -79,7 +79,7 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
             </header>
 
             <div className="mp-grid">
-                <section className="panel mp-chart" aria-label="Price chart">
+                <section className="panel board mp-chart" aria-label="Price chart">
                     <Chart ticks={ticks} priceDecimals={dec} />
                     <p className="fine">
                         {live.connected ? "Live." : "Reconnecting to the table…"} Candles are built from the latest trades.
@@ -91,14 +91,14 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                         <Ticket market={m} me={me} lastPrice={last} />
                     ) : (
                         <div className="panel">
-                            <h2 style={{ fontFamily: "var(--display)", fontWeight: 400, fontSize: "var(--step-1)" }}>
+                            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "var(--step-1)", letterSpacing: "-0.03em" }}>
                                 Everyone else is already in
                             </h2>
                             <p className="dim" style={{ margin: "0.6rem 0 1.2rem" }}>
                                 Log in to place an order on {m.symbol}.
                             </p>
                             <div style={{ padding: 10 }}>
-                                <a className="btn btn-gold bulbs" style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "1rem" }} href="/api/v1/auth/login">
+                                <a className="btn btn-go bulbs" style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "1rem" }} href="/api/v1/auth/login">
                                     Log in to trade
                                 </a>
                             </div>
@@ -106,7 +106,7 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                     )}
                 </aside>
 
-                <section className="panel mp-trades" aria-label="Recent trades">
+                <section className="panel board mp-trades" aria-label="Recent trades">
                     <div className="panel-head">
                         <h2>Latest trades</h2>
                     </div>

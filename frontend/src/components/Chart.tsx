@@ -9,8 +9,8 @@ import {
 } from "lightweight-charts";
 import { INTERVALS, toCandles, type Tick } from "../lib/candles";
 
-const GOLD = "#ffc233";
-const RUBY = "#ff5a6e";
+const LIME = "#b6ff2e";
+const ALARM = "#ff4d68";
 
 export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: number }) {
     const box = useRef<HTMLDivElement>(null);
@@ -25,21 +25,22 @@ export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: 
             autoSize: true,
             layout: {
                 background: { type: ColorType.Solid, color: "transparent" },
-                textColor: "#9dbdb2",
-                fontFamily: "'Hanken Grotesk Variable', system-ui, sans-serif",
+                textColor: "#92ad98",
+                fontFamily: "'Martian Mono Variable', ui-monospace, monospace",
+                fontSize: 11,
             },
-            grid: { vertLines: { color: "rgba(33,105,94,0.35)" }, horzLines: { color: "rgba(33,105,94,0.35)" } },
-            rightPriceScale: { borderColor: "#21695e" },
-            timeScale: { borderColor: "#21695e", timeVisible: true, secondsVisible: false },
-            crosshair: { vertLine: { color: "#6f948a" }, horzLine: { color: "#6f948a" } },
+            grid: { vertLines: { color: "rgba(182,255,46,0.07)" }, horzLines: { color: "rgba(182,255,46,0.07)" } },
+            rightPriceScale: { borderColor: "rgba(182,255,46,0.25)" },
+            timeScale: { borderColor: "rgba(182,255,46,0.25)", timeVisible: true, secondsVisible: false },
+            crosshair: { vertLine: { color: "#7c987f" }, horzLine: { color: "#7c987f" } },
         });
         const s = c.addSeries(CandlestickSeries, {
-            upColor: GOLD,
-            borderUpColor: GOLD,
-            wickUpColor: GOLD,
-            downColor: RUBY,
-            borderDownColor: RUBY,
-            wickDownColor: RUBY,
+            upColor: LIME,
+            borderUpColor: LIME,
+            wickUpColor: LIME,
+            downColor: ALARM,
+            borderDownColor: ALARM,
+            wickDownColor: ALARM,
         });
         chart.current = c;
         series.current = s;
@@ -77,8 +78,7 @@ export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: 
                 {INTERVALS.map((i) => (
                     <button
                         key={i.label}
-                        className={`btn ${i === interval ? "btn-gold" : ""}`}
-                        style={{ padding: "0.3rem 0.8rem" }}
+                        className={`btn ${i === interval ? "btn-go" : ""}`}
                         aria-pressed={i === interval}
                         onClick={() => setInterval_(i)}>
                         {i.label}

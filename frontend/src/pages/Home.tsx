@@ -30,7 +30,7 @@ export function Home({ me }: { me: Me | null }) {
         <div className="home">
             <section className="hero">
                 <div className="hero-copy">
-                    <h1>Your next big win is one tap away.</h1>
+                    <h1>Your next big win is <em>one tap</em> away.</h1>
                     <p className="lede">
                         Live markets, instant fills and a balance that is only ever one deposit from
                         looking better.
@@ -38,12 +38,12 @@ export function Home({ me }: { me: Me | null }) {
                     <div className="hero-cta">
                         {me ? (
                             fm && (
-                                <button className="btn btn-gold btn-xl bulbs" onClick={() => go(marketPath(fm.symbol))}>
+                                <button className="btn btn-go btn-xl bulbs" onClick={() => go(marketPath(fm.symbol))}>
                                     Take a seat at {fm.symbol}
                                 </button>
                             )
                         ) : (
-                            <a className="btn btn-gold btn-xl bulbs" href="/api/v1/auth/login">
+                            <a className="btn btn-go btn-xl bulbs" href="/api/v1/auth/login">
                                 Start playing, it’s free*
                             </a>
                         )}
@@ -55,7 +55,7 @@ export function Home({ me }: { me: Me | null }) {
                 </div>
 
                 {fm && (
-                    <button className="marquee" onClick={() => go(marketPath(fm.symbol))} aria-label={`Open ${fm.symbol}`}>
+                    <button className="marquee board" onClick={() => go(marketPath(fm.symbol))} aria-label={`Open ${fm.symbol}`}>
                         <span className="marquee-name">{fm.symbol} is moving right now</span>
                         {ft?.last_price ? (
                             <Reels value={groupInt(trimDecimals(ft.last_price, fm.price_decimals))} />
@@ -84,7 +84,7 @@ export function Home({ me }: { me: Me | null }) {
                     <Empty title="Nothing is open yet">The house hasn’t opened a market. Check back soon.</Empty>
                 )}
                 {list.length > 0 && (
-                    <div className="panel scroll" style={{ padding: "0.4rem 0.6rem" }}>
+                    <div className="panel board scroll" style={{ padding: "0.5rem 0.9rem" }}>
                         <table className="table">
                             <thead>
                                 <tr>

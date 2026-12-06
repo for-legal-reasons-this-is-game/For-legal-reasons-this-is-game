@@ -10,6 +10,7 @@ import { Wallet } from "./pages/Wallet";
 import { Orders } from "./pages/Orders";
 import { Admin } from "./pages/Admin";
 import { LoginCall } from "./components/LoginCall";
+import { Tape } from "./components/Tape";
 
 function Shell({ me, path, children }: { me: Me | null; path: string; children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -35,13 +36,21 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
     return (
         <div className="shell">
             <div className="legalstrip">
-                Simulated trading. No real money moves, and no real money comes back.
+                Simulated trading. No real money moves, and no real money comes back. Please lose responsibly.
             </div>
             <header className="topbar">
                 <a className="wordmark" href="#/">
-                    For Legal Reasons,
-                    <br />
-                    this is <b>Game</b>
+                    <svg viewBox="0 0 40 40" aria-hidden="true">
+                        <circle cx="20" cy="20" r="19" fill="#08220f" />
+                        <circle cx="20" cy="20" r="19" fill="none" stroke="#b6ff2e" strokeWidth="5" strokeDasharray="7.4 7.4" />
+                        <circle cx="20" cy="20" r="12.5" fill="#b6ff2e" />
+                        <path d="M20 11.5v17M24.6 15.4c-1-1.3-2.7-1.9-4.6-1.9-2.6 0-4.4 1.2-4.4 3.1 0 4.5 9.4 2.2 9.4 6.8 0 2-2 3.3-4.9 3.3-2 0-3.9-.7-5-2.2" fill="none" stroke="#08220f" strokeWidth="2.2" strokeLinecap="round" />
+                    </svg>
+                    <span>
+                        For Legal Reasons,
+                        <br />
+                        this is <b>Game</b>
+                    </span>
                 </a>
                 <nav className="nav" aria-label="Main">
                     {link("/", "Markets", path === "/" || path.startsWith("/markets"))}
@@ -61,12 +70,13 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                             </button>
                         </>
                     ) : (
-                        <a className="btn btn-gold" href="/api/v1/auth/login" style={{ textDecoration: "none" }}>
+                        <a className="btn btn-go" href="/api/v1/auth/login" style={{ textDecoration: "none" }}>
                             Log in
                         </a>
                     )}
                 </div>
             </header>
+            <Tape />
             <main>{children}</main>
             <footer className="footer">
                 <p className="fine">

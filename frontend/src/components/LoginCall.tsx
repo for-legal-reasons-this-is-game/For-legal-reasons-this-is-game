@@ -6,7 +6,7 @@ export function LoginCall({ what }: { what: string }) {
                 It takes a few seconds. The tables are already running.
             </p>
             <a
-                className="btn btn-gold bulbs"
+                className="btn btn-go bulbs"
                 href="/api/v1/auth/login"
                 style={{ textDecoration: "none", display: "inline-block", margin: "10px" }}>
                 Log in

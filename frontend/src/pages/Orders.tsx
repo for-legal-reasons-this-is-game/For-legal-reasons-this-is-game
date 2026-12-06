@@ -30,7 +30,7 @@ export function Orders({ me }: { me: Me }) {
                 {FILTERS.map((f) => (
                     <button
                         key={f}
-                        className={`btn ${f === status ? "btn-gold" : ""}`}
+                        className={`btn ${f === status ? "btn-go" : ""}`}
                         aria-pressed={f === status}
                         onClick={() => {
                             setStatus(f);

@@ -74,7 +74,7 @@ function DepositForm({ account }: { account: WalletAccount }) {
                     <span className="suffix">{account.symbol}</span>
                 </span>
             </label>
-            <button className="btn btn-gold" disabled={dep.isPending || amount.trim() === ""}>
+            <button className="btn btn-go" disabled={dep.isPending || amount.trim() === ""}>
                 {dep.isPending ? "Adding…" : "Add funds"}
             </button>
             {dep.isSuccess && <span className="msg msg-ok">Funds added.</span>}
@@ -113,7 +113,7 @@ function AccountSettings({ account }: { account: WalletAccount }) {
             ) : (
                 <>
                     <span className="fine">Are you sure? Your next big win could be one trade away.</span>
-                    <button className="btn btn-gold" onClick={() => setAsking(false)}>
+                    <button className="btn btn-go" onClick={() => setAsking(false)}>
                         Keep it open
                     </button>
                     <button className="btn btn-ghost" disabled={close.isPending} onClick={() => close.mutate()}>
@@ -203,7 +203,7 @@ function OpenAccount({ me, owned, remember }: { me: Me; owned: string[]; remembe
                 <span>Name (optional)</span>
                 <input className="input" value={name} placeholder={`${chosen} wallet`} onChange={(e) => setName(e.target.value)} />
             </label>
-            <button className="btn btn-gold" disabled={!chosen || create.isPending}>
+            <button className="btn btn-go" disabled={!chosen || create.isPending}>
                 {create.isPending ? "Opening…" : "Open account"}
             </button>
             {create.isError && <ErrorNote error={create.error} overrides={{ 409: "You already have an account for this asset." }} />}

@@ -154,6 +154,10 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
 
     return (
         <form className="panel ticket" onSubmit={submit} aria-label={`Trade ${market.symbol}`}>
+            <div className="ticket-head">
+                <h2>Bet slip</h2>
+                <span>{market.symbol}</span>
+            </div>
             <div className="ticket-side" role="group" aria-label="Side">
                 <button type="button" className={`side-buy ${side === "buy" ? "on" : ""}`} aria-pressed={side === "buy"} onClick={() => setSide("buy")}>
                     Buy
@@ -262,7 +266,7 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
 
             <div className="cta-wrap">
                 <button
-                    className={`btn ticket-go ${side === "buy" ? "btn-gold bulbs" : ""}`}
+                    className={`btn ticket-go ${side === "buy" ? "btn-go bulbs" : ""}`}
                     type="submit"
                     disabled={closed || missing || !ready || place.isPending}>
                     {place.isPending ? "Placing…" : `${verb} ${market.base_asset.symbol}`}

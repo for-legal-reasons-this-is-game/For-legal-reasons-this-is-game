@@ -54,7 +54,7 @@ function CancelCell({ order, userId }: { order: Order; userId: string }) {
     return (
         <span style={{ display: "inline-flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
             <span className="fine">The price may move without you.</span>
-            <button className="btn btn-gold" style={{ padding: "0.25rem 0.8rem" }} onClick={() => setAsking(false)}>
+            <button className="btn btn-go" style={{ padding: "0.25rem 0.8rem" }} onClick={() => setAsking(false)}>
                 Keep it
             </button>
             <button className="btn btn-ghost" style={{ fontSize: "0.8rem" }} disabled={cancel.isPending} onClick={() => cancel.mutate()}>
