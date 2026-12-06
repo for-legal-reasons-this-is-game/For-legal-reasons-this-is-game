@@ -1,0 +1,20 @@
+.mp { display: grid; gap: 1.5rem; }
+.mp-head { display: grid; grid-template-columns: auto 1fr; gap: 1rem 2.5rem; align-items: end; }
+.mp-title { font-family: var(--display); font-weight: 400; font-size: var(--step-3); line-height: 1; }
+.mp-price { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.mp-price .reels { font-size: clamp(2rem, 4.5vw, 3.4rem); }
+.mp-stats { grid-column: 1 / -1; display: flex; gap: 2.5rem; flex-wrap: wrap; margin: 0; }
+.mp-stats dt { font-size: var(--step--1); color: var(--chalk-faint); font-weight: 600; }
+.mp-stats dd { margin: 0; font-weight: 700; }
+.mp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.25rem; align-items: start; }
+.mp-chart { grid-column: 1; }
+.mp-side { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 1rem; }
+.mp-trades { grid-column: 1; }
+.mp-open { grid-column: 1 / -1; }
+.mp-tradelist { max-height: 320px; overflow-y: auto; }
+@media (max-width: 960px) {
+  .mp-grid { grid-template-columns: minmax(0, 1fr); }
+  .mp-side { grid-column: 1; grid-row: auto; position: static; order: -1; }
+  .mp-head { grid-template-columns: minmax(0, 1fr); }
+}
+.mp-grid > *, .wallet-grid > * { min-width: 0; }

@@ -1,0 +1,21 @@
+.ticket { display: grid; gap: 0.9rem; align-content: start; }
+.ticket-side { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; align-items: stretch; }
+.ticket-side button {
+  border: 2px solid transparent; border-radius: var(--r-md); background: var(--felt-600); color: var(--chalk-dim);
+}
+.ticket-side .side-buy { font-family: var(--display); font-size: 1.35rem; padding: 0.85rem 1rem; }
+.ticket-side .side-sell { font-size: 0.8rem; padding: 0.3rem 0.9rem; background: transparent; border-color: var(--felt-500); align-self: center; }
+.ticket-side .on.side-buy { background: var(--gold); color: var(--on-gold); }
+.ticket-side .on.side-sell { background: var(--ruby); color: #2b0509; border-color: var(--ruby); font-weight: 700; }
+
+.ticket-types { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.ticket-types button { border: 0; background: transparent; color: var(--chalk-dim); padding: 0.35rem 0.7rem; border-radius: var(--r-pill); font-weight: 600; }
+.ticket-types button:hover { color: var(--chalk); }
+.ticket-types .on { background: var(--felt-500); color: var(--chalk); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+.adv { justify-self: start; padding-left: 0; }
+
+.cta-wrap { padding: 10px; }
+.ticket-go { width: 100%; padding: 1.15rem; font-family: var(--display); font-weight: 400; font-size: 1.3rem; border-radius: var(--r-md); }
+.ticket-go.btn-gold.bulbs:disabled { opacity: 0.55; }
+.hold { text-align: center; font-size: 0.75rem; color: var(--ruby); font-variant-numeric: tabular-nums; margin-top: -0.3rem; }

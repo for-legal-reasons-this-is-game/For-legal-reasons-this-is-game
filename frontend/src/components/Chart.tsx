@@ -1,0 +1,100 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+    CandlestickSeries,
+    ColorType,
+    createChart,
+    type IChartApi,
+    type ISeriesApi,
+    type UTCTimestamp,
+} from "lightweight-charts";
+import { INTERVALS, toCandles, type Tick } from "../lib/candles";
+
+const GOLD = "#ffc233";
+const RUBY = "#ff5a6e";
+
+export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: number }) {
+    const box = useRef<HTMLDivElement>(null);
+    const chart = useRef<IChartApi | null>(null);
+    const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
+    const [interval, setInterval_] = useState<(typeof INTERVALS)[number]>(INTERVALS[1]);
+    const fitted = useRef(false);
+
+    useEffect(() => {
+        if (!box.current) return;
+        const c = createChart(box.current, {
+            autoSize: true,
+            layout: {
+                background: { type: ColorType.Solid, color: "transparent" },
+                textColor: "#9dbdb2",
+                fontFamily: "'Hanken Grotesk Variable', system-ui, sans-serif",
+            },
+            grid: { vertLines: { color: "rgba(33,105,94,0.35)" }, horzLines: { color: "rgba(33,105,94,0.35)" } },
+            rightPriceScale: { borderColor: "#21695e" },
+            timeScale: { borderColor: "#21695e", timeVisible: true, secondsVisible: false },
+            crosshair: { vertLine: { color: "#6f948a" }, horzLine: { color: "#6f948a" } },
+        });
+        const s = c.addSeries(CandlestickSeries, {
+            upColor: GOLD,
+            borderUpColor: GOLD,
+            wickUpColor: GOLD,
+            downColor: RUBY,
+            borderDownColor: RUBY,
+            wickDownColor: RUBY,
+        });
+        chart.current = c;
+        series.current = s;
+        return () => {
+            c.remove();
+            chart.current = null;
+            series.current = null;
+            fitted.current = false;
+        };
+    }, []);
+
+    const candles = useMemo(() => toCandles(ticks, interval.seconds), [ticks, interval]);
+
+    useEffect(() => {
+        const s = series.current;
+        if (!s) return;
+        s.applyOptions({
+            priceFormat: { type: "price", precision: priceDecimals, minMove: 1 / 10 ** priceDecimals },
+        });
+        s.setData(candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+        if (!fitted.current && candles.length > 0) {
+            chart.current?.timeScale().fitContent();
+            fitted.current = true;
+        }
+    }, [candles, priceDecimals]);
+
+    // a new interval changes the number of candles, so fit again
+    useEffect(() => {
+        fitted.current = false;
+    }, [interval]);
+
+    return (
+        <div>
+            <div role="group" aria-label="Candle size" style={{ display: "flex", gap: "0.35rem", marginBottom: "0.6rem" }}>
+                {INTERVALS.map((i) => (
+                    <button
+                        key={i.label}
+                        className={`btn ${i === interval ? "btn-gold" : ""}`}
+                        style={{ padding: "0.3rem 0.8rem" }}
+                        aria-pressed={i === interval}
+                        onClick={() => setInterval_(i)}>
+                        {i.label}
+                    </button>
+                ))}
+            </div>
+            <div style={{ position: "relative" }}>
+                <div ref={box} style={{ height: 360 }} />
+                {candles.length === 0 && (
+                    <p
+                        className="dim"
+                        style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+                        No trades to draw yet.
+                    </p>
+                )}
+            </div>
+        </div>
+    );
+}

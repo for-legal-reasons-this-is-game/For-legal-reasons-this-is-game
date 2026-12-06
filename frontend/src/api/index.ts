@@ -20,6 +20,9 @@ import type { OrderPage } from "../types/OrderPage";
 import type { OrderQuery } from "../types/OrderQuery";
 import type { MarketOrderQuery } from "../types/MarketOrderQuery";
 import type { Trade } from "../types/Trade";
+import type { MarketPayload } from "../types/MarketPayload";
+import type { MarketUpdatePayload } from "../types/MarketUpdatePayload";
+import type { OrderPayload } from "../types/OrderPayload";
 import type { TradePage } from "../types/TradePage";
 import type { MarketTradeQuery } from "../types/MarketTradeQuery";
 
@@ -83,6 +86,9 @@ export const api = {
     markets: {
         list: () => http.get<Market[]>("/markets"),
         get: (symbol: string) => http.get<Market>(`/markets/${seg(symbol)}`),
+        create: (payload: MarketPayload) => http.post<Market>("/markets", payload),
+        update: (symbol: string, payload: MarketUpdatePayload) =>
+            http.patch<Market>(`/markets/${seg(symbol)}`, payload),
         ticker: (symbol: string) => http.get<Ticker>(`/markets/${seg(symbol)}/ticker`),
         orders: (symbol: string, query: MarketOrderQuery) =>
             http.get<OrderPage>(`/markets/${seg(symbol)}/orders${toQueryString(query)}`),
@@ -90,6 +96,10 @@ export const api = {
             http.get<TradePage>(`/markets/${seg(symbol)}/trades${toQueryString(query)}`),
     },
     orders: {
+        create: (userId: string, payload: OrderPayload) =>
+            http.post<Order>(`/users/${seg(userId)}/orders`, payload),
+        cancel: (userId: string, orderId: string) =>
+            http.delete<void>(`/users/${seg(userId)}/orders/${seg(orderId)}`),
         get: (orderId: string) => http.get<Order>(`/orders/${seg(orderId)}`),
         trades: (orderId: string) => http.get<Trade[]>(`/orders/${seg(orderId)}/trades`),
     },
