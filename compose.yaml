@@ -109,9 +109,38 @@ services:
       ROUTER_REDIS_URL: redis://tradingengine-redis:6379
       REDIS_URL: redis://tradingengine-redis:6379
       ENGINE_INSTANCE: tradingengine-0
+      # where the engine pushes its events (the consumer service below)
+      CONSUMER_URL: http://consumer:50052
     depends_on:
       tradingengine-redis:
         condition: service_healthy
+      consumer:
+        condition: service_started
+
+  # Settles the trades from the engines' event streams into TigerBeetle and Postgres
+  # (backend/src/bin/consumer.rs). Same image as the backend, different binary.
+  consumer:
+    container_name: consumer
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    # the TigerBeetle client needs io_uring, like the backend
+    security_opt:
+      - "seccomp=unconfined"
+    command: ["./consumer"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      TB_CLUSTER_ID: ${TB_CLUSTER_ID}
+      TB_IP_ADRESSES: ${TB_IP_ADRESSES}
+    networks:
+      - default
+      - tigerbeetle_net
+    depends_on:
+      db:
+        condition: service_healthy
+      tigerbeetle_0:
+        condition: service_started
 
   # the trading engine's own Redis, like k8s/redis_tradingengine_deployment.yaml:
   # append-only, so the state survives a Redis restart too
