@@ -44,6 +44,7 @@ pub struct AppState {
     pub engine_client: EngineClient,
     /// Login settings and the Keycloak client.
     pub auth: Arc<crate::auth::AuthState>,
+    pub live_trades: crate::live_trades::LiveTrades,
 }
 
 impl axum::extract::FromRef<AppState> for Arc<crate::auth::AuthState> {

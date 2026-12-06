@@ -80,7 +80,7 @@ The engine is the authority on market outcomes.
 - Order expiry for GTD orders, and stop order triggers.
 - Idempotency of commands, using `command_id`.
 - The event stream (`PublishEvents`, which the engine pushes to the event
-  consumer) and the market data stream (`SubscribeMarketData`).
+  consumer).
 
 ### The engine doesn't own
 
@@ -99,8 +99,7 @@ The `proto` crate contains the types shared by the backend and the engine:
 
 - Commands and their responses, such as `PlaceOrderRequest` and
   `PlaceOrderResponse`.
-- Stream messages, such as `EventItem`, `ExecutionReport`, `TradeSettlement`,
-  and `MarketDataItem`.
+- Stream messages, such as `EventItem`, `ExecutionReport`, and `TradeSettlement`.
 - Shared types, such as `Market`, `Id`, and `Uint128`, and conversions between
   them and Rust types.
 
@@ -121,7 +120,6 @@ Each piece of data has exactly one system of record.
 | Order book and live order state | Engine (in memory, saved to Redis) | Engine |
 | Order history and trade history | Postgres | Event consumer, from engine events |
 | Event history, command cache | Redis | Engine |
-| Current market depth | Backend (in memory) | Backend, from the market data stream |
 
 Postgres keeps a record of orders and trades for display. The engine's events are
 the source of truth for market outcomes, and TigerBeetle is the source of truth

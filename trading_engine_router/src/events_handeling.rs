@@ -3,11 +3,10 @@ use proto::engine_command::Body;
 use proto::trading_engine_server::TradingEngine;
 use proto::{
     CancelOrderRequest, CancelOrderResponse, CancelOrdersRequest, CancelOrdersResponse,
-    EngineCommand, MarketDataItem, ModifyOrderRequest, ModifyOrderResponse, PlaceOrderRequest,
-    PlaceOrderResponse, SetMarketRequest, SetMarketResponse, SubscribeMarketDataRequest,
+    EngineCommand, ModifyOrderRequest, ModifyOrderResponse, PlaceOrderRequest, PlaceOrderResponse,
+    SetMarketRequest, SetMarketResponse,
 };
 use std::sync::Mutex;
-use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 /// The router only pushes commands to Redis; an engine pod pops and computes them.
@@ -102,16 +101,6 @@ impl TradingEngine for EventHandler {
         &self,
         request: Request<ModifyOrderRequest>,
     ) -> Result<Response<ModifyOrderResponse>, Status> {
-        request.into_inner();
-        Err(Status::unimplemented("unimplemented"))
-    }
-
-    type SubscribeMarketDataStream = ReceiverStream<Result<MarketDataItem, Status>>;
-
-    async fn subscribe_market_data(
-        &self,
-        request: Request<SubscribeMarketDataRequest>,
-    ) -> Result<Response<Self::SubscribeMarketDataStream>, Status> {
         request.into_inner();
         Err(Status::unimplemented("unimplemented"))
     }

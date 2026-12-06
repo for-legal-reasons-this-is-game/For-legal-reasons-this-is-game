@@ -3,6 +3,7 @@ pub mod bootstrap;
 pub mod consumer;
 pub mod domain;
 pub mod hmac_utils;
+pub mod live_trades;
 pub mod relay;
 pub mod service;
 pub mod v1;

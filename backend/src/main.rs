@@ -9,7 +9,7 @@ use backend::{
         AuthState, config::AuthConfig, extract::require_origin, session::connect_session_store,
         session::session_layer,
     },
-    bootstrap, relay,
+    bootstrap, live_trades, relay,
     service::EngineClient,
     v1::{self, AppState},
 };
@@ -76,6 +76,7 @@ async fn main() {
         redis,
         engine_client,
         auth: auth.clone(),
+        live_trades: live_trades::LiveTrades::new(1024),
     };
 
     bootstrap::run(&state)
@@ -86,6 +87,10 @@ async fn main() {
     tokio::task::spawn(relay::relay_loop(state.clone()));
     tokio::task::spawn(relay::order_relay_loop(state.clone()));
     tokio::task::spawn(relay::market_relay_loop(state.clone()));
+    tokio::task::spawn(live_trades::run_listener(
+        state.pg_connections.clone(),
+        state.live_trades.clone(),
+    ));
 
     let v1 = Router::new()
         .nest("/auth", backend::auth::handlers::router())
@@ -121,6 +126,7 @@ async fn main() {
         .route("/markets/{symbol}/orders", get(v1::list_market_orders))
         .route("/markets/{symbol}/trades", get(v1::list_market_trades))
         .route("/markets/{symbol}/ticker", get(v1::fetch_market_ticker))
+        .route("/markets/{symbol}/ws", get(live_trades::market_ws))
         .route("/orders/{order_id}", get(v1::fetch_order))
         .route("/orders/{order_id}/trades", get(v1::list_order_trades))
         .with_state(state);

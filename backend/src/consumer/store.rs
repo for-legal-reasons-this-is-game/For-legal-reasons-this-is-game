@@ -9,6 +9,7 @@ use uuid::Uuid;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct CommitStats {
     pub trades_inserted: u64,
+    pub new_trade_ids: Vec<Uuid>,
     pub orders_updated: u64,
     pub orders_skipped: u64,
 }
@@ -124,7 +125,7 @@ pub async fn commit(
                 .map(|d| d.as_micros() as i64)
                 .unwrap_or_default()
         };
-        let result = sqlx::query(
+        let result = sqlx::query_as::<_, (Uuid,)>(
             "INSERT INTO trades (trade_id, market_id, buyer_order_id, seller_order_id, price, \
              base_quantity, quote_quantity, buyer_fee, seller_fee, taker_side, engine_time) \
              SELECT r.trade_id, r.market_id, r.buyer, r.seller, r.price::numeric, r.base::numeric, \
@@ -133,7 +134,7 @@ pub async fn commit(
              FROM unnest($1::uuid[], $2::int[], $3::uuid[], $4::uuid[], $5::text[], $6::text[], \
              $7::text[], $8::text[], $9::text[], $10::smallint[], $11::bigint[]) \
              AS r(trade_id, market_id, buyer, seller, price, base, quote, bfee, sfee, taker, us) \
-             ON CONFLICT (trade_id) DO NOTHING",
+             ON CONFLICT (trade_id) DO NOTHING RETURNING trades.trade_id",
         )
         .bind(trades.iter().map(|t| t.trade_id).collect::<Vec<_>>())
         .bind(trades.iter().map(|t| t.market_id).collect::<Vec<_>>())
@@ -171,9 +172,10 @@ pub async fn commit(
         )
         .bind(trades.iter().map(|t| t.taker_side).collect::<Vec<_>>())
         .bind(trades.iter().map(micros).collect::<Vec<_>>())
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-        stats.trades_inserted = result.rows_affected();
+        stats.trades_inserted = result.len() as u64;
+        stats.new_trade_ids = result.into_iter().map(|(id,)| id).collect();
     }
 
     if !updates.is_empty() {
@@ -207,4 +209,38 @@ pub async fn commit(
 
     tx.commit().await?;
     Ok(stats)
+}
+
+pub const TRADES_CHANNEL: &str = "trades";
+
+/// Tells the backend about trades that are already saved, one message per trade, oldest first.
+/// The message only has public data (no accounts, orders or fees), with the numbers written the
+/// same way as in the REST API.
+pub async fn notify_trades(pool: &PgPool, trade_ids: &[Uuid]) -> sqlx::Result<()> {
+    if trade_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        r#"SELECT pg_notify($2, json_build_object(
+               'type', 'trade',
+               'market', m.symbol,
+               'trade_id', t.trade_id,
+               'price', round(t.price * power(10::numeric, -m.price_decimals), m.price_decimals)::text,
+               'base_quantity', round(t.base_quantity * power(10::numeric, -bl.decimals), bl.decimals)::text,
+               'quote_quantity', round(t.quote_quantity * power(10::numeric, -ql.decimals), ql.decimals)::text,
+               'taker_side', CASE t.taker_side WHEN 1 THEN 'buy' ELSE 'sell' END,
+               'engine_time', to_char(t.engine_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+           )::text)
+           FROM trades t
+           JOIN markets m ON m.market_id = t.market_id
+           JOIN ledgers bl ON bl.ledger_id = m.base_ledger_id
+           JOIN ledgers ql ON ql.ledger_id = m.quote_ledger_id
+           WHERE t.trade_id = ANY($1)
+           ORDER BY t.engine_time, t.trade_id"#,
+    )
+    .bind(trade_ids)
+    .bind(TRADES_CHANNEL)
+    .execute(pool)
+    .await?;
+    Ok(())
 }

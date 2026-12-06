@@ -1268,7 +1268,6 @@ dependencies = [
  "proto",
  "redis",
  "tokio",
- "tokio-stream",
  "tonic",
  "tonic-health",
  "tonic-reflection",
