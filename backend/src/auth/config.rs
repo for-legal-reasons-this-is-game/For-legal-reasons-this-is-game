@@ -21,6 +21,10 @@ pub struct AuthConfig {
     pub session_idle: Duration,
     /// Sessions end this long after login, however active they are.
     pub session_max: Duration,
+    /// Path of a PEM file with a CA certificate to trust for Keycloak's HTTPS, on top of the
+    /// built-in ones. For a Keycloak whose certificate a private CA signed (minikube). `None`
+    /// when `OIDC_CA_FILE` is not set.
+    pub ca_file: Option<String>,
 }
 
 impl AuthConfig {
@@ -57,6 +61,7 @@ impl AuthConfig {
             cookie_secure,
             session_idle: Duration::from_secs(number("SESSION_IDLE_MINUTES", 30)? * 60),
             session_max: Duration::from_secs(number("SESSION_MAX_HOURS", 8)? * 3600),
+            ca_file: get("OIDC_CA_FILE").filter(|v| !v.is_empty()),
         })
     }
 
@@ -95,6 +100,19 @@ mod tests {
         assert!(cfg.cookie_secure);
         assert_eq!(cfg.session_idle, std::time::Duration::from_secs(30 * 60));
         assert_eq!(cfg.session_max, std::time::Duration::from_secs(8 * 3600));
+        assert_eq!(cfg.ca_file, None);
+    }
+
+    #[test]
+    fn ca_file_is_read_when_set() {
+        let mut m = required();
+        m.insert("OIDC_CA_FILE", "/etc/local-ca/ca.crt");
+        assert_eq!(
+            parse(&m).unwrap().ca_file.as_deref(),
+            Some("/etc/local-ca/ca.crt")
+        );
+        m.insert("OIDC_CA_FILE", "");
+        assert_eq!(parse(&m).unwrap().ca_file, None);
     }
 
     #[test]

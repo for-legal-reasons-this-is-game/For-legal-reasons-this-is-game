@@ -251,7 +251,9 @@ async fn store_commit_reports_only_new_trade_ids() {
     let first = store::commit(&pool, std::slice::from_ref(&t), &[])
         .await
         .unwrap();
-    let second = store::commit(&pool, std::slice::from_ref(&t), &[]).await.unwrap();
+    let second = store::commit(&pool, std::slice::from_ref(&t), &[])
+        .await
+        .unwrap();
     assert_eq!(first.new_trade_ids, vec![t.trade_id]);
     assert!(second.new_trade_ids.is_empty());
 }

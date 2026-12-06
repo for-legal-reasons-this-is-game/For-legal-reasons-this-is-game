@@ -1,0 +1,62 @@
+# Keycloak as served by minikube, on top of the base in ../k8s (3 replicas, auth.example.com).
+# Applied by keycloak/setup.sh. People reach Keycloak at https://keycloak.localhost:8443 (see
+# edge.yaml); the backend reaches the same address from inside the cluster, because the issuer in
+# a token must be the same URL for both.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../k8s
+patches:
+  - target:
+      kind: Deployment
+      name: keycloak
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: keycloak
+      spec:
+        # one replica is enough for a single minikube node (the base asks for 3)
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: keycloak
+                # imports the realm on the first start; keycloak/setup.sh makes the ConfigMap
+                args: ["start", "--import-realm"]
+                env:
+                  - name: KC_HOSTNAME
+                    value: "https://keycloak.localhost:8443"
+                volumeMounts:
+                  - name: realm
+                    mountPath: /opt/keycloak/data/import
+                    readOnly: true
+            volumes:
+              - name: realm
+                configMap:
+                  name: keycloak-realm
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: keycloak
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 1
+  - target:
+      kind: Ingress
+      name: keycloak
+    patch: |-
+      - op: remove
+        path: /metadata/annotations/cert-manager.io~1cluster-issuer
+      - op: add
+        path: /metadata/annotations/nginx.ingress.kubernetes.io~1proxy-buffer-size
+        value: 128k
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: keycloak.localhost
+      - op: replace
+        path: /spec/rules/0/host
+        value: keycloak.localhost

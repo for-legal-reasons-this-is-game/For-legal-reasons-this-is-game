@@ -1,0 +1,106 @@
+# The React app, served by nginx (frontend/Dockerfile). nginx also sends /api/* to the backend.
+# People reach it through the Ingress (ingress.yaml) at https://localhost:8443.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-nginx
+  namespace: transcendence
+data:
+  # Replaces /etc/nginx/conf.d/server.conf of the image (frontend/server.conf, written for
+  # compose). Here the backend's name always resolves (a Service has an address before it has
+  # pods), so nginx can look it up at start, with the cluster's DNS, and needs no resolver.
+  server.conf: |
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    server {
+        listen       82;
+        server_name  localhost;
+
+        location / {
+            root        /dist;
+            index       index.html index.htm;
+            try_files   $uri /index.html;
+        }
+
+        location /api/ {
+            proxy_pass  http://backend.transcendence.svc.cluster.local:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Host              $http_host;
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_set_header Upgrade    $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            # to make /api always answer in json. useful when calling api with curl
+            error_page  502 503 504 = @api_down;
+        }
+
+        location @api_down {
+            default_type    application/json;
+            return 502 '{"error":"backend unavailable"}';
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: transcendence
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: frontend
+          image: frontend:latest
+          # image is built locally and loaded into minikube, never pulled
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 82
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: nginx
+              mountPath: /etc/nginx/conf.d/server.conf
+              subPath: server.conf
+              readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+      volumes:
+        - name: nginx
+          configMap:
+            name: frontend-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: transcendence
+  labels:
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

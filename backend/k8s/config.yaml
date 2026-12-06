@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.30.0-standalone-strict/all.json
+# Non-secret settings of the backend. Secret values live in backend-secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: transcendence
+data:
+  # Redis (login sessions)
+  REDIS_URL: "redis://backend-redis:6379"
+
+  # Trading engine: commands go through the router (trading_engine_router), which queues them in
+  # the engine's Redis and asks KEDA for an engine pod when a market has none
+  ENGINE_URL: "http://router:50051"
+
+  # TigerBeetle lives in the `tigerbeetle` namespace and its client needs IPs.
+  # TB_HOSTS holds DNS names; the backend deployment resolves them into
+  # TB_IP_ADRESSES at container start.
+  TB_CLUSTER_ID: "0"
+  TB_HOSTS: "tb-node-0.tigerbeetle.svc.cluster.local:3000,tb-node-1.tigerbeetle.svc.cluster.local:3000,tb-node-2.tigerbeetle.svc.cluster.local:3000"
+
+  # Keycloak login. Placeholder values for local/CI clusters: a real cluster sets its own. The
+  # issuer is Keycloak's public address (see KC_HOSTNAME in keycloak/k8s/keycloak.yaml); the
+  # redirect, front-end and origin values are where the browser reaches the front end
+  # (frontend/k8s/ingress.yaml). The session cookie is Secure by default, so it needs https.
+  # Keycloak is served by keycloak/setup.sh at this address, for the browser and for the backend
+  # (CoreDNS sends keycloak.localhost to the ingress controller). The CA that signed its certificate
+  # is in the ConfigMap local-ca, which the backend deployment mounts (OIDC_CA_FILE).
+  OIDC_ISSUER_URL: "https://keycloak.localhost:8443/realms/e2e"
+  OIDC_CA_FILE: "/etc/local-ca/ca.crt"
+  OIDC_CLIENT_ID: "trading-app"
+  OIDC_REDIRECT_URL: "https://localhost:8443/api/v1/auth/callback"
+  FRONTEND_URL: "https://localhost:8443/"
+  ALLOWED_ORIGIN: "https://localhost:8443"

@@ -6,7 +6,7 @@ use tradingengine::command_cache::DEFAULT_CACHE_CAPACITY;
 use tradingengine::engine::Engine;
 use tradingengine::event_sender::{EventSender, NewEvents};
 use tradingengine::redis_store::RedisStore;
-use tradingengine::router_consumer::RouterConsumer;
+use tradingengine::router_consumer::{RouterConsumer, claim_instance};
 
 const ENGINE_LIFETIME: f64 = 30.0;
 
@@ -53,10 +53,11 @@ async fn create_consumer() -> Result<(RouterConsumer, JoinHandle<()>), Box<dyn s
         .ok()
         .filter(|router_url| !router_url.is_empty())
         .ok_or("ROUTER_REDIS_URL is not set!")?;
-    let instance = std::env::var("ENGINE_INSTANCE")
-        .ok()
-        .filter(|instance| !instance.is_empty())
-        .ok_or("ENGINE_INSTANCE is not set")?;
+    // the market this engine serves: the router leaves it in redis for the engine to take
+    let instance = claim_instance(&router_url)
+        .await?
+        .ok_or("no market is waiting for an engine in redis")?;
+    println!("ENGINE: serving market {instance}");
     let store_url = std::env::var("REDIS_URL")
         .ok()
         .filter(|store_url| !store_url.is_empty())

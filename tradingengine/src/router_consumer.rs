@@ -23,6 +23,24 @@ const ANSWER_TTL_SECONDS: i64 = 60;
 const ACTIVE_PODS: &str = "task:active";
 const PENDING_EVENTS: &str = "task:pending";
 const TO_BE_CREATED_PODS: &str = "task:to_be_created";
+/// How long [`claim_instance`] waits for a market to show up in `TO_BE_CREATED_PODS`.
+const CLAIM_TIMEOUT: f64 = 10.0;
+
+/// Takes the market this engine will serve from the router's `TO_BE_CREATED_PODS` list, where
+/// the router puts a market that has no engine (and KEDA starts a pod for it). The pop is
+/// atomic, so two engines starting together never get the same market.
+///
+/// Waits up to `CLAIM_TIMEOUT` seconds. Returns `None` if no market showed up, for example when
+/// another engine took it first.
+pub async fn claim_instance(router_url: &str) -> redis::RedisResult<Option<String>> {
+    let client = redis::Client::open(router_url)?;
+    let config = ConnectionManagerConfig::new()
+        .set_response_timeout(Some(Duration::from_secs_f64(CLAIM_TIMEOUT + 2.5)));
+    let mut connection = ConnectionManager::new_with_config(client, config).await?;
+    let claimed: Option<(String, String)> =
+        connection.blpop(TO_BE_CREATED_PODS, CLAIM_TIMEOUT).await?;
+    Ok(claimed.map(|(_, market)| market))
+}
 
 pub struct RouterConsumer {
     connection: ConnectionManager,

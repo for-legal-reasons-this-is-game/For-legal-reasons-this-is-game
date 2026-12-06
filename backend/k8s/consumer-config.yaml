@@ -1,0 +1,14 @@
+# Non-secret settings of the consumer. DATABASE_URL comes from backend-secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: consumer-config
+  namespace: transcendence
+data:
+  LISTEN_ADDR: "0.0.0.0:50052"
+  # same TigerBeetle as the backend; resolved into TB_IP_ADRESSES at container start
+  TB_CLUSTER_ID: "0"
+  TB_HOSTS: "tb-node-0.tigerbeetle.svc.cluster.local:3000,tb-node-1.tigerbeetle.svc.cluster.local:3000,tb-node-2.tigerbeetle.svc.cluster.local:3000"
+  BATCH_MAX_ITEMS: "500"
+  BATCH_MAX_WAIT_MS: "50"
+  QUEUE_DEPTH: "4"

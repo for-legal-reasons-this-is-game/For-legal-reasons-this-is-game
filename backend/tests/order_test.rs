@@ -542,6 +542,7 @@ async fn app(pool: &PgPool, c: &Arc<tb::Client>, engine: EngineClient) -> AppSta
                 cookie_secure: false,
                 session_idle: std::time::Duration::from_secs(1800),
                 session_max: std::time::Duration::from_secs(8 * 3600),
+                ca_file: None,
             },
         )),
         live_trades: backend::live_trades::LiveTrades::new(16),

@@ -24,11 +24,10 @@ spec:
             - name: http
               containerPort: 8000
           envFrom:
+            - configMapRef:
+                name: backend-config
             - secretRef:
                 name: backend-secrets
-          env:
-            - name: ENGINE_URL
-              value: http://tradingengine:50051
           # The TigerBeetle client needs IPs, not hostnames: resolve the
           # DNS names from TB_HOSTS into TB_IP_ADRESSES before starting.
           command:
@@ -55,6 +54,11 @@ spec:
           securityContext:
             seccompProfile:
               type: Unconfined
+          # the CA that signed Keycloak's certificate (OIDC_CA_FILE in backend-config)
+          volumeMounts:
+            - name: local-ca
+              mountPath: /etc/local-ca
+              readOnly: true
           resources:
             requests:
               cpu: 200m
@@ -64,5 +68,12 @@ spec:
               cpu: 500m
               memory: 500Mi
               ephemeral-storage: 500Mi
+
+      volumes:
+        - name: local-ca
+          configMap:
+            name: local-ca
+            # only minikube has it (keycloak/setup.sh); CI's cluster has no Keycloak
+            optional: true
 
       automountServiceAccountToken: false
