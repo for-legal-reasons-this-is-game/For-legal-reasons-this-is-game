@@ -10,3 +10,5 @@
 .open h2 { font-family: var(--display); font-weight: 400; font-size: var(--step-1); }
 .open .btn { justify-self: start; }
 .acct > .btn-ghost { justify-self: start; padding-left: 0; }
+.acct-settings { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; border-top: 1px solid var(--felt-600); padding-top: 0.6rem; }
+.acct-settings .btn-ghost { font-size: 0.8rem; padding-left: 0; }

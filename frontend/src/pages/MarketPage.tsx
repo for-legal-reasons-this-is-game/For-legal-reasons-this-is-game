@@ -26,6 +26,14 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
         refetchInterval: 5000,
     });
 
+    // Only the house can read every player's orders on a market.
+    const houseOrders = useQuery({
+        queryKey: ["markets", symbol, "orders", "open"],
+        queryFn: () => api.markets.orders(symbol, { status: "open", limit: 100, cursor: null }),
+        enabled: me?.role === "admin",
+        refetchInterval: 5000,
+    });
+
     const ticks = useMemo(() => live.trades.map((t) => ({ price: t.price, time: t.engine_time })), [live.trades]);
 
     if (market.isError) return <ErrorNote error={market.error} overrides={{ 404: `There is no market called ${symbol}.` }} />;
@@ -127,6 +135,22 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                         </div>
                     )}
                 </section>
+
+                {me?.role === "admin" && (
+                    <section className="panel mp-open" aria-label="All open orders">
+                        <div className="panel-head">
+                            <h2>All open orders (house view)</h2>
+                        </div>
+                        {houseOrders.isError && <ErrorNote error={houseOrders.error} />}
+                        {houseOrders.isSuccess && houseOrders.data.items.length === 0 && (
+                            <Empty title="The book is empty">No one has an open order on this market.</Empty>
+                        )}
+                        {houseOrders.isSuccess && houseOrders.data.items.length > 0 && (
+                            <OrdersTable orders={houseOrders.data.items} userId={me.user_id} showMarket={false} />
+                        )}
+                        {houseOrders.data?.next_cursor && <p className="fine">Showing the newest 100.</p>}
+                    </section>
+                )}
 
                 {me && (
                     <section className="panel mp-open" aria-label="Your open orders">

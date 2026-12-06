@@ -24,7 +24,7 @@ export function Orders({ me }: { me: Me }) {
     });
 
     return (
-        <div style={{ display: "grid", gap: "1.25rem" }}>
+        <div className="stack">
             <h1 className="sec-title">Your orders</h1>
             <div role="group" aria-label="Filter by status" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                 {FILTERS.map((f) => (

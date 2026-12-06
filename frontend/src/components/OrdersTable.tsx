@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../api";
 import type { Order } from "../types/Order";
-import { dateTimeOf, shortId, words } from "../lib/format";
+import { dateTimeOf, shortId, timeOf, words } from "../lib/format";
+import { ErrorNote } from "./Note";
 import { go, marketPath } from "../lib/router";
 
 function statusOf(o: Order): { label: string; tone: "up" | "down" | "" } {
@@ -28,7 +29,7 @@ function CancelCell({ order, userId }: { order: Order; userId: string }) {
     const qc = useQueryClient();
     const [asking, setAsking] = useState(false);
     const cancel = useMutation({
-        mutationFn: () => api.orders.cancel(userId, order.order_id),
+        mutationFn: () => api.orders.cancel(order.user_id, order.order_id),
         onSuccess: () => {
             // The engine confirms later; look again a couple of times.
             for (const ms of [500, 1500, 3500])
@@ -63,7 +64,40 @@ function CancelCell({ order, userId }: { order: Order; userId: string }) {
     );
 }
 
+function Fills({ orderId }: { orderId: string }) {
+    const q = useQuery({ queryKey: ["orders", orderId, "trades"], queryFn: () => api.orders.trades(orderId) });
+    if (q.isError) return <ErrorNote error={q.error} />;
+    if (!q.data) return <p className="dim">Loading fills…</p>;
+    if (q.data.length === 0) return <p className="dim">No fills yet.</p>;
+    return (
+        <table className="table">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th className="r">Price</th>
+                    <th className="r">Size</th>
+                    <th className="r">Value</th>
+                    <th className="r">Fee paid</th>
+                </tr>
+            </thead>
+            <tbody>
+                {q.data.map((t) => (
+                    <tr key={t.trade_id}>
+                        <td className="dim">{timeOf(t.engine_time)}</td>
+                        <td className="r">{t.price}</td>
+                        <td className="r">{t.base_quantity}</td>
+                        <td className="r">{t.quote_quantity}</td>
+                        <td className="r">{t.buyer_order_id === orderId ? t.buyer_fee : t.seller_fee}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+}
+
 export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; userId: string; showMarket: boolean }) {
+    const [expanded, setExpanded] = useState<string | null>(null);
+    const cols = showMarket ? 9 : 8;
     return (
         <div className="scroll">
             <table className="table">
@@ -87,8 +121,18 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
                         const st = statusOf(o);
                         const size = o.base_quantity ?? (o.quote_quantity ? `${o.quote_quantity} (quote)` : "–");
                         return (
-                            <tr key={o.order_id} title={`Order ${shortId(o.order_id)}`}>
-                                <td className="dim">{dateTimeOf(o.created_at)}</td>
+                            <Fragment key={o.order_id}>
+                            <tr title={`Order ${shortId(o.order_id)}`}>
+                                <td className="dim">
+                                    <button
+                                        className="btn btn-ghost"
+                                        style={{ padding: 0, fontSize: "inherit", textDecoration: "none" }}
+                                        aria-expanded={expanded === o.order_id}
+                                        aria-label="Show fills"
+                                        onClick={() => setExpanded(expanded === o.order_id ? null : o.order_id)}>
+                                        {expanded === o.order_id ? "▾" : "▸"} {dateTimeOf(o.created_at)}
+                                    </button>
+                                </td>
                                 {showMarket && (
                                     <td>
                                         <a href={`#${marketPath(o.market)}`} onClick={(e) => { e.preventDefault(); go(marketPath(o.market)); }}>
@@ -109,6 +153,14 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
                                     <CancelCell order={o} userId={userId} />
                                 </td>
                             </tr>
+                            {expanded === o.order_id && (
+                                <tr>
+                                    <td colSpan={cols}>
+                                        <Fills orderId={o.order_id} />
+                                    </td>
+                                </tr>
+                            )}
+                            </Fragment>
                         );
                     })}
                 </tbody>

@@ -102,7 +102,7 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
 
     const b = base || enabled[0]?.symbol || "";
     const q = quote || enabled.find((l) => l.symbol !== b)?.symbol || "";
-    const symbol = b && q ? `${b}/${q}` : "";
+    const symbol = b && q ? `${b}-${q}` : "";
 
     const create = useMutation({
         mutationFn: () =>
@@ -327,11 +327,40 @@ function MarketRow({ market }: { market: Market }) {
     );
 }
 
+function Users() {
+    const q = useQuery({ queryKey: ["users"], queryFn: api.users.list });
+    if (q.isError) return <ErrorNote error={q.error} />;
+    if (!q.data) return <p className="dim">Loading players…</p>;
+    if (q.data.length === 0) return <Empty title="No players yet">Players appear after their first login.</Empty>;
+    return (
+        <div className="panel scroll">
+            <table className="table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>User ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {q.data.map((u) => (
+                        <tr key={u.user_id}>
+                            <td>
+                                <strong>{u.user_name}</strong>
+                            </td>
+                            <td className="dim num">{u.user_id}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 export function Admin() {
     const ledgers = useLedgers();
     const markets = useQuery({ queryKey: ["markets"], queryFn: api.markets.list });
     return (
-        <div style={{ display: "grid", gap: "2rem" }}>
+        <div className="stack">
             <h1 className="sec-title">The house</h1>
 
             <section className="adm-section" aria-labelledby="adm-m">
@@ -392,6 +421,13 @@ export function Admin() {
                     </div>
                 )}
                 <CreateLedger />
+            </section>
+
+            <section className="adm-section" aria-labelledby="adm-u">
+                <h2 id="adm-u" className="adm-h">
+                    Players
+                </h2>
+                <Users />
             </section>
         </div>
     );

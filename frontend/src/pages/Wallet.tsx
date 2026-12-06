@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "uuidv7";
 import { api } from "../api";
 import type { Me } from "../types/Me";
@@ -9,17 +9,25 @@ import { dateTimeOf, money, words } from "../lib/format";
 import "./Wallet.css";
 
 function Transfers({ accountId, decimals }: { accountId: string; decimals: number }) {
-    const q = useQuery({
-        queryKey: ["accounts", accountId, "transfers"],
-        queryFn: () => api.accounts.transfers(accountId, { limit: 10, cursor: null }),
+    // cursors of the pages loaded so far; every page stays on screen
+    const [cursors, setCursors] = useState<(string | null)[]>([null]);
+    const pages = useQueries({
+        queries: cursors.map((cursor) => ({
+            queryKey: ["accounts", accountId, "transfers", cursor],
+            queryFn: () => api.accounts.transfers(accountId, { limit: 10, cursor }),
+        })),
     });
-    if (q.isError) return <ErrorNote error={q.error} />;
-    if (!q.data) return <p className="dim">Loading history…</p>;
-    if (q.data.items.length === 0) return <p className="dim">No movements yet.</p>;
+    const failed = pages.find((p) => p.isError);
+    if (failed?.error) return <ErrorNote error={failed.error} />;
+    const items = pages.flatMap((p) => p.data?.items ?? []);
+    const next = pages[pages.length - 1].data?.next_cursor ?? null;
+    if (pages[0].isPending) return <p className="dim">Loading history…</p>;
+    if (items.length === 0) return <p className="dim">No movements yet.</p>;
     return (
+        <>
         <table className="table">
             <tbody>
-                {q.data.items.map((t) => (
+                {items.map((t) => (
                     <tr key={t.transfer_id}>
                         <td className="dim">{dateTimeOf(t.timestamp)}</td>
                         <td>{words(t.kind)}</td>
@@ -31,6 +39,12 @@ function Transfers({ accountId, decimals }: { accountId: string; decimals: numbe
                 ))}
             </tbody>
         </table>
+        {next && (
+            <button className="btn" style={{ marginTop: "0.6rem" }} disabled={pages[pages.length - 1].isPending} onClick={() => setCursors((c) => [...c, next])}>
+                Show older
+            </button>
+        )}
+        </>
     );
 }
 
@@ -78,6 +92,42 @@ function DepositForm({ account }: { account: WalletAccount }) {
     );
 }
 
+function AccountSettings({ account }: { account: WalletAccount }) {
+    const qc = useQueryClient();
+    const [asking, setAsking] = useState(false);
+    const done = () => void qc.invalidateQueries({ queryKey: ["accounts"] });
+    const close = useMutation({ mutationFn: () => api.accounts.close(account.account_id), onSuccess: () => { setAsking(false); done(); } });
+    const reopen = useMutation({ mutationFn: () => api.accounts.reopen(account.account_id), onSuccess: done });
+    const err = close.error ?? reopen.error;
+    return (
+        <div className="acct-settings">
+            {!asking ? (
+                <>
+                    <button className="btn btn-ghost" onClick={() => setAsking(true)}>
+                        Close account
+                    </button>
+                    <button className="btn btn-ghost" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+                        {reopen.isPending ? "Reopening…" : "Reopen account"}
+                    </button>
+                </>
+            ) : (
+                <>
+                    <span className="fine">Are you sure? Your next big win could be one trade away.</span>
+                    <button className="btn btn-gold" onClick={() => setAsking(false)}>
+                        Keep it open
+                    </button>
+                    <button className="btn btn-ghost" disabled={close.isPending} onClick={() => close.mutate()}>
+                        {close.isPending ? "Closing…" : "Close it anyway"}
+                    </button>
+                </>
+            )}
+            {reopen.isSuccess && <span className="msg msg-ok">Account is open.</span>}
+            {close.isSuccess && <span className="msg msg-ok">Account closed.</span>}
+            {err && <ErrorNote error={err} />}
+        </div>
+    );
+}
+
 function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
     const [open, setOpen] = useState(false);
     const pos = useQuery({
@@ -109,6 +159,7 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
                 {open ? "Hide history" : "Show history"}
             </button>
             {open && <Transfers accountId={account.account_id} decimals={dec} />}
+            <AccountSettings account={account} />
         </article>
     );
 }
@@ -199,7 +250,7 @@ export function Wallet({ me }: { me: Me }) {
     const { accounts, remember, isPending } = useWalletAccounts(me.user_id);
     const owned = accounts.map((a) => a.symbol).filter((s): s is string => !!s);
     return (
-        <div style={{ display: "grid", gap: "1.5rem" }}>
+        <div className="stack">
             <h1 className="sec-title">Your wallet</h1>
             {!isPending && accounts.length === 0 && (
                 <div className="panel">
