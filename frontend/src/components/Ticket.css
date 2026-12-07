@@ -1,0 +1,33 @@
+/* The bet slip: paper, scalloped top edge, dashed tear lines. */
+.ticket {
+  display: grid; gap: 0.95rem; align-content: start; position: relative;
+  background: var(--paper-hi); border-radius: 0 0 var(--r-md) var(--r-md); border-top-width: 2px;
+}
+.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.7rem; border-bottom: 2px dashed var(--ink); }
+.ticket-head h2 { font-family: var(--display); font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; }
+.ticket-head span { font-family: var(--mono); font-size: 0.7rem; font-weight: 700; color: var(--faint); }
+
+.ticket-side { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; align-items: stretch; }
+.ticket-side button {
+  border: 2px solid var(--ink); border-radius: var(--r-md); background: transparent; color: var(--dim);
+  transition: background-color 120ms, color 120ms;
+}
+.ticket-side .side-buy { font-family: var(--display); font-weight: 800; font-size: 1.3rem; padding: 0.8rem 1rem; letter-spacing: -0.02em; }
+.ticket-side .side-sell { font-size: 0.78rem; font-weight: 600; padding: 0.3rem 0.9rem; border-color: var(--paper-line); align-self: center; }
+.ticket-side .side-buy:hover:not(.on) { background: var(--soft); color: var(--fg); }
+.ticket-side .on.side-buy { background: var(--board); color: var(--lime); }
+.ticket-side .on.side-sell { background: var(--paper-down); color: #fff; border-color: var(--paper-down); font-weight: 800; }
+
+.ticket-types { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.ticket-types button { border: 0; background: transparent; color: var(--dim); padding: 0.35rem 0.75rem; border-radius: var(--r-pill); font-weight: 700; font-size: 0.88rem; }
+.ticket-types button:hover { color: var(--fg); background: var(--soft); }
+.ticket-types .on { background: var(--ink); color: var(--paper-hi); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+.adv { justify-self: start; padding-left: 0; }
+
+.cta-wrap { padding: 10px; }
+.ticket-go { width: 100%; padding: 1.1rem; font-family: var(--display); font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; border-radius: var(--r-md); }
+.ticket-go:not(.btn-go):not(:disabled) { background: var(--paper-down); border-color: var(--paper-down); color: #fff; }
+.ticket-go:not(.btn-go):not(:disabled):hover { background: #9e0f21; border-color: #9e0f21; color: #fff; }
+.hold { text-align: center; font-family: var(--mono); font-size: 0.72rem; color: var(--paper-down); font-variant-numeric: tabular-nums; margin-top: -0.3rem; }
+.ticket .fine:last-child { border-top: 2px dashed var(--paper-line); padding-top: 0.7rem; }

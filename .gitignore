@@ -19,3 +19,6 @@ result-*
 *.swp
 *.DS_Store
 
+# agentic framework files
+.claude/
+.impeccable/

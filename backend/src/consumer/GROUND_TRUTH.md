@@ -157,7 +157,7 @@ Each batch passes through three steps, in this order:
 
 1. **Prepare**: ask Postgres what it knows about the events, check everything, and decide which
    TigerBeetle transfers and which Postgres writes the batch needs. (No writes happen here.)
-2. **Money**: send the transfers to TigerBeetle in one request.
+2. **Money**: send the transfers to TigerBeetle.
 3. **Commit**: write the trades and order updates to Postgres in one transaction.
 
 These three steps run as a **pipeline**: while batch *n* is being committed to Postgres, batch
@@ -566,7 +566,9 @@ ids.
 
 ### 7.5 Sending money (`ledger::send`)
 
-All transfers of a batch go to TigerBeetle in **one request**, with a 5-second timeout. TigerBeetle
+The transfers of a batch go to TigerBeetle in requests of at most 250, sent one after the other, each
+with a 5-second timeout (a request has a size limit, 32 KiB with `--development`). A linked chain is
+never split between two requests. TigerBeetle
 answers with a list of **only the transfers that did not succeed**. An empty list means everything
 was applied.
 
@@ -989,10 +991,6 @@ All tests run against the same code as production.
   streams are told apart in the logs only by the peer address.
 
 **Smaller, deferred items**
-- `BATCH_MAX_ITEMS` has no upper bound. TigerBeetle accepts a limited number of events per request
-  (about 8,189 in a production configuration, fewer in the `--development` mode used by the tests)
-  and a trade can produce 4 transfers, so a very large value can make a big batch fail on every
-  restart.
 - The ledger stage may settle one more batch after the commit stage has failed (money stays
   correct; the replay answers "exists").
 - If the lock's connection dies, nobody notices.

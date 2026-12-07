@@ -658,6 +658,60 @@ async fn ledger_failed_leg_is_named_not_its_chain_mates() {
     assert_eq!(balance(&c, user).await, (0, 0)); // the chain rolled back
 }
 
+// More transfers than TigerBeetle takes in one request (about 250 with --development).
+
+#[tokio::test]
+async fn ledger_sends_a_batch_larger_than_one_request() {
+    let c = tb_client();
+    let l = fresh_tb_ledger();
+    let source = tb_account(&c, l, tb::AccountFlags::empty()).await;
+    let user = tb_account(&c, l, MUST_NOT_OVERDRAW).await;
+    let batch: Vec<tb::Transfer> = (0..2_000)
+        .map(|_| transfer(tb::id(), source, user, 1, l))
+        .collect();
+    ledger::send(&c, &batch).await.unwrap();
+    assert_eq!(balance(&c, user).await, (0, 2_000));
+}
+
+#[tokio::test]
+async fn ledger_large_batch_of_chains_applies_once_even_when_replayed() {
+    let c = tb_client();
+    let l = fresh_tb_ledger();
+    let source = tb_account(&c, l, tb::AccountFlags::empty()).await;
+    let user = tb_account(&c, l, MUST_NOT_OVERDRAW).await;
+    // chains of three, so a request limit that is not a multiple of three falls inside one
+    let batch: Vec<tb::Transfer> = (0..600)
+        .map(|i| {
+            let mut t = transfer(tb::id(), source, user, 1, l);
+            if i % 3 != 2 {
+                t.flags = tb::TransferFlags::Linked;
+            }
+            t
+        })
+        .collect();
+    ledger::send(&c, &batch).await.unwrap();
+    ledger::send(&c, &batch).await.unwrap(); // Exists is success
+    assert_eq!(balance(&c, user).await, (0, 600));
+}
+
+#[tokio::test]
+async fn ledger_rejection_in_a_later_request_names_its_place_in_the_batch() {
+    let c = tb_client();
+    let l = fresh_tb_ledger();
+    let source = tb_account(&c, l, tb::AccountFlags::empty()).await;
+    let user = tb_account(&c, l, MUST_NOT_OVERDRAW).await;
+    let poor = tb_account(&c, l, MUST_NOT_OVERDRAW).await;
+    let mut batch: Vec<tb::Transfer> = (0..600)
+        .map(|_| transfer(tb::id(), source, user, 1, l))
+        .collect();
+    batch[590] = transfer(tb::id(), poor, source, 10, l);
+    let err = ledger::send(&c, &batch).await.unwrap_err();
+    assert!(
+        matches!(err, LedgerError::Rejected { index: 590, .. }),
+        "{err:?}"
+    );
+}
+
 // --- single consumer lock -----------------------------------------------------
 
 fn fresh_lock_key() -> i64 {

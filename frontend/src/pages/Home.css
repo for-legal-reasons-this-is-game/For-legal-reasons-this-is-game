@@ -1,0 +1,28 @@
+.home { display: grid; gap: 3.5rem; grid-template-columns: minmax(0, 1fr); }
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; padding-block: 1rem; }
+.hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.1rem, 4.6vw, 4.2rem); line-height: 1.02; letter-spacing: -0.045em; max-width: 12ch; text-wrap: balance; }
+.hero h1 em { font-style: normal; background: var(--board); color: var(--lime); padding: 0 0.12em 0.04em; white-space: nowrap; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.lede { margin: 1.3rem 0 2rem; color: var(--dim); font-size: var(--step-1); max-width: 40ch; line-height: 1.45; font-weight: 500; }
+.hero-cta { margin: 0 0 1.4rem 10px; }
+.hero .fine { max-width: 52ch; }
+.btn-xl { font-family: var(--display); font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; padding: 1.1rem 1.8rem; border-radius: var(--r-md); text-decoration: none; display: inline-block; }
+
+/* the marquee board: the one loud thing */
+.marquee {
+  display: grid; gap: 1rem; justify-items: start; text-align: left; border: 2px solid var(--ink);
+  border-radius: var(--r-md); padding: 1.5rem 1.5rem 1.3rem; background: var(--board); color: var(--fg);
+  box-shadow: 0 2px 0 rgba(8, 34, 15, 0.18), 0 28px 40px -24px rgba(8, 34, 15, 0.7);
+  transition: translate 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.marquee:hover { translate: 0 -3px; }
+.marquee-name { font-family: var(--mono); font-weight: 700; font-size: 0.78rem; color: var(--amber); letter-spacing: 0.02em; }
+.marquee .reels { font-size: clamp(1.8rem, 4.2vw, 3.4rem); }
+.marquee-meta { display: flex; gap: 0.9rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.marquee-meta .num { font-family: var(--mono); font-size: 0.75rem; }
+
+.sec-title { font-family: var(--display); font-weight: 800; font-size: var(--step-2); letter-spacing: -0.035em; }
+.home section[aria-labelledby] > .panel-head { margin-bottom: 1.1rem; }
+.mk-link { font-family: var(--display); font-weight: 700; font-size: 0.85rem; text-decoration: none; letter-spacing: -0.01em; }
+.mk-link:hover { color: var(--lime); text-decoration: underline; }
+
+@media (max-width: 860px) { .hero { grid-template-columns: minmax(0, 1fr); } }

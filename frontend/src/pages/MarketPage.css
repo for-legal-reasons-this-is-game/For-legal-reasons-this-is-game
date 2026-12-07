@@ -1,0 +1,22 @@
+.mp { display: grid; gap: 1.5rem; }
+.mp-head { display: grid; grid-template-columns: auto 1fr; gap: 1rem 2.5rem; align-items: end; }
+.mp-title { font-family: var(--display); font-weight: 800; font-size: var(--step-3); line-height: 1; letter-spacing: -0.05em; }
+.mp-price { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.mp-price .reels { font-size: clamp(1.8rem, 4vw, 3rem); }
+.mp-stats { grid-column: 1 / -1; display: flex; gap: 0; flex-wrap: wrap; margin: 0; border-block: 2px solid var(--ink); }
+.mp-stats > div { padding: 0.6rem 1.6rem 0.6rem 0; margin-right: 1.6rem; }
+.mp-stats dt { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.mp-stats dd { margin: 0; font-family: var(--mono); font-weight: 700; font-size: 0.95rem; }
+.mp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.25rem; align-items: start; }
+.mp-chart { grid-column: 1; }
+.mp-side { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 1rem; }
+.mp-trades { grid-column: 1; }
+.mp-open { grid-column: 1 / -1; }
+.mp-tradelist { max-height: 320px; overflow-y: auto; }
+.mp-chart .btn { padding: 0.25rem 0.8rem; font-family: var(--mono); font-size: 0.75rem; }
+@media (max-width: 960px) {
+  .mp-grid { grid-template-columns: minmax(0, 1fr); }
+  .mp-side { grid-column: 1; grid-row: auto; position: static; order: -1; }
+  .mp-head { grid-template-columns: minmax(0, 1fr); }
+}
+.mp-grid > *, .wallet-grid > * { min-width: 0; }
