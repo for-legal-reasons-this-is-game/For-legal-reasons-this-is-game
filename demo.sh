@@ -42,7 +42,7 @@ C=(curl -s --cacert "$CA" --resolve "keycloak.localhost:8443:127.0.0.1")
 redirect_of() { "${C[@]}" -o /dev/null -w '%{redirect_url}' "$@"; }
 
 if [ "$("${C[@]}" -o /dev/null -w '%{http_code}' "$BASE/api/v1/markets" || true)" != "200" ]; then
-  echo "demo: $BASE/api/v1/markets does not answer. Is the stack up (make) and the port forwarded (make forward)?" >&2
+  echo "demo: $BASE/api/v1/markets does not answer. Is the stack up (make)?" >&2
   exit 1
 fi
 

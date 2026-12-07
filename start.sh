@@ -1,7 +1,13 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-minikube start --cpus=6 -m=10g
+# --ports publishes https://localhost:8443 on this machine to the "edge" Service's node port. Docker
+# can only do that when it creates the node, so a cluster made without it has to be recreated.
+minikube start --cpus=6 -m=10g --ports=127.0.0.1:8443:30443
+if ! docker port minikube 30443/tcp 2>/dev/null | grep -q ':8443$'; then
+  echo "This cluster doesn't publish port 8443. Recreate it with: make reset (deletes its data)" >&2
+  exit 1
+fi
 
 # minikube's docker driver doesn't hard-cap CPU, so enforce it
 docker update --cpus=6 minikube
@@ -41,9 +47,6 @@ kubectl apply --server-side -f https://github.com/kedacore/keda/releases/downloa
 kubectl -n keda rollout status deploy/keda-operator --timeout=300s
 kubectl apply -f tradingengine/k8s/ -R
 
-# Everything is served at https://<name>.localhost:8443 (Keycloak at keycloak.localhost). Port 8443
-# is forwarded to the ingress controller, in the background, until this process is stopped
-# (kill $(cat /tmp/transcendence-edge.pid)). Trust ~/transcendence-notes/local-ca.crt in your browser.
-[ -f /tmp/transcendence-edge.pid ] && kill "$(cat /tmp/transcendence-edge.pid)" 2>/dev/null || true
-nohup kubectl -n ingress-nginx port-forward svc/edge 8443:8443 >/tmp/transcendence-edge.log 2>&1 &
-echo $! > /tmp/transcendence-edge.pid
+# Everything is served at https://<name>.localhost:8443 (Keycloak at keycloak.localhost): docker
+# publishes that port into the node (see `minikube start` above and keycloak/minikube/edge.yaml).
+# Trust ~/transcendence-notes/local-ca.crt in your browser.

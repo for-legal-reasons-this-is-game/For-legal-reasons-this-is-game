@@ -1,15 +1,16 @@
 # The address everyone uses for the site: https://<name>.localhost:8443.
 #
-# From the host, `kubectl port-forward svc/edge 8443:8443` (start.sh runs it) reaches this Service,
-# and so the ingress controller. From inside the cluster, CoreDNS sends keycloak.localhost to this
-# Service (keycloak/setup.sh adds the rewrite), so a pod reaches Keycloak at the same address as
-# the browser. Port 8443 is used because 443 needs root on the host.
+# From the host, docker publishes localhost:8443 to node port 30443 (start.sh asks minikube for
+# that), which is this Service, and so the ingress controller. From inside the cluster, CoreDNS
+# sends keycloak.localhost to this Service (keycloak/setup.sh adds the rewrite), so a pod reaches
+# Keycloak at the same address as the browser. Port 8443 is used because 443 needs root on the host.
 apiVersion: v1
 kind: Service
 metadata:
   name: edge
   namespace: ingress-nginx
 spec:
+  type: NodePort
   selector:
     app.kubernetes.io/name: ingress-nginx
     app.kubernetes.io/component: controller
@@ -17,3 +18,4 @@ spec:
     - name: https
       port: 8443
       targetPort: 443
+      nodePort: 30443
