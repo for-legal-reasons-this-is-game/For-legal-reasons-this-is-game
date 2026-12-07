@@ -12,6 +12,16 @@ fi
 # minikube's docker driver doesn't hard-cap CPU, so enforce it
 docker update --cpus=6 minikube
 
+# Trading engines exit on purpose when their turn ends, and by default the kubelet waits longer and
+# longer (up to 5 minutes) to restart a container that keeps exiting, leaving engine slots empty.
+# Cap that wait at 1s (it applies to every pod on the node). minikube has no start flag for it.
+docker exec minikube sh -c '
+  config=/var/lib/kubelet/config.yaml
+  grep -q "maxContainerRestartPeriod: 1s" $config && exit 0
+  sed -i "s/^crashLoopBackOff: {}$/crashLoopBackOff:\n  maxContainerRestartPeriod: 1s/" $config
+  grep -q "maxContainerRestartPeriod: 1s" $config && systemctl restart kubelet
+' || { echo "Couldn't set the kubelet's restart delay in the minikube node" >&2; exit 1; }
+
 # On some hosts the node's DNS (the host resolver, reached through the docker network's gateway)
 # doesn't answer, so the node can't pull images and never becomes ready. If it can't resolve a
 # registry, point the node at a public resolver (NODE_DNS, default 1.1.1.1). Only the minikube
