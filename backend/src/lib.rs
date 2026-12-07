@@ -7,3 +7,4 @@ pub mod live_trades;
 pub mod relay;
 pub mod service;
 pub mod v1;
+pub mod welcome_bonus;

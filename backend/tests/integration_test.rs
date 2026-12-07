@@ -1308,3 +1308,69 @@ async fn ws_known_market_gets_its_trades_and_not_other_markets() {
     }
     panic!("no trade reached the WebSocket");
 }
+
+// --- welcome bonus ----------------------------------------------------------
+
+async fn posted_balance(c: &reqwest::Client, account_id: &str) -> Value {
+    let pos = expect_status(
+        c.get(format!("{}/accounts/{account_id}/position", base()))
+            .send()
+            .await
+            .expect("send fetch position"),
+        200,
+    )
+    .await;
+    pos["net_posted"].clone()
+}
+
+#[tokio::test]
+async fn first_eur_account_gets_500_once() {
+    let c = client().await;
+    let user_id = create_user().await;
+
+    let (_, body) = create_account(&user_id, "EUR").await;
+    let first = body["account_id"].as_str().expect("account_id").to_string();
+    wait_for_active(&c, &first).await;
+    assert_eq!(posted_balance(&c, &first).await, "500.00");
+
+    let (_, body) = create_account(&user_id, "EUR").await;
+    let second = body["account_id"].as_str().expect("account_id").to_string();
+    wait_for_active(&c, &second).await;
+    assert_eq!(posted_balance(&c, &second).await, "0.00");
+    assert_eq!(posted_balance(&c, &first).await, "500.00");
+}
+
+#[tokio::test]
+async fn relay_activated_eur_account_gets_the_bonus() {
+    let c = client().await;
+    let pool = pg().await;
+    let user_id = Uuid::parse_str(&create_user().await).expect("user id");
+    let account_id = Uuid::from_u128(tb::id());
+
+    // the rows `create_account` leaves behind when it can't reach TigerBeetle
+    let mut tx = pool.begin().await.expect("begin");
+    let ledger_id: i32 = sqlx::query_scalar(
+        "INSERT INTO accounts (account_id, account_name, account_ledger_id, account_code_type, account_user_id) \
+         SELECT $1, 'relay only', ledger_id, 1, $2 FROM ledgers WHERE symbol = 'EUR' \
+         RETURNING account_ledger_id",
+    )
+    .bind(account_id)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("insert account");
+    sqlx::query(
+        "INSERT INTO tb_outbox(aggregate_id, ledger, code, user_id) VALUES ($1, $2, 1, $3)",
+    )
+    .bind(account_id)
+    .bind(ledger_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .expect("insert outbox row");
+    tx.commit().await.expect("commit");
+
+    let account_id = account_id.to_string();
+    wait_for_active(&c, &account_id).await;
+    assert_eq!(posted_balance(&c, &account_id).await, "500.00");
+}

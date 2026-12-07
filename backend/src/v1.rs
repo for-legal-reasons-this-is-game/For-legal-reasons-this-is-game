@@ -30,7 +30,7 @@ use crate::domain::{
     TransferPage, TriggerDirection, User, to_decimal,
 };
 use crate::service::EngineClient;
-use crate::{bootstrap, domain::TransferCodeType};
+use crate::{bootstrap, domain::TransferCodeType, welcome_bonus};
 use cn_tigerbeetle::{self as tb, CreateTransferResult, TransferFlags};
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -1154,25 +1154,35 @@ pub async fn create_account(
                 results.is_empty() || matches!(results[0].result, tb::CreateAccountResult::Exists);
 
             if ok {
-                match sqlx::query(
-                    "WITH marked AS ( \
-                         UPDATE tb_outbox SET processed_at = now() \
-                         WHERE aggregate_id = $1 AND processed_at IS NULL \
-                         RETURNING aggregate_id \
-                     ) \
-                     UPDATE accounts SET account_status = 'active' WHERE account_id = $1",
+                // if the bonus can't be paid the account stays pending, and the relay retries
+                if welcome_bonus::pay(
+                    &state,
+                    account.account_id,
+                    account.account_ledger_id,
+                    account.account_user_id,
                 )
-                .bind(account.account_id)
-                .execute(&state.pg_connections)
                 .await
                 {
-                    Ok(_) => {
-                        account.account_status = AccountStatus::Active;
-                        return Ok((StatusCode::CREATED, Json(account)));
+                    match sqlx::query(
+                        "WITH marked AS ( \
+                             UPDATE tb_outbox SET processed_at = now() \
+                             WHERE aggregate_id = $1 AND processed_at IS NULL \
+                             RETURNING aggregate_id \
+                         ) \
+                         UPDATE accounts SET account_status = 'active' WHERE account_id = $1",
+                    )
+                    .bind(account.account_id)
+                    .execute(&state.pg_connections)
+                    .await
+                    {
+                        Ok(_) => {
+                            account.account_status = AccountStatus::Active;
+                            return Ok((StatusCode::CREATED, Json(account)));
+                        }
+                        Err(e) => println!(
+                            "HANDLER: self report succeeded but couldn't write the outbox stamp and the account . Relay will pick it up: {e}"
+                        ),
                     }
-                    Err(e) => println!(
-                        "HANDLER: self report succeeded but couldn't write the outbox stamp and the account . Relay will pick it up: {e}"
-                    ),
                 }
             } else {
                 println!(

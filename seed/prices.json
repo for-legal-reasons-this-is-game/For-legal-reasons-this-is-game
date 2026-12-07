@@ -1,0 +1,25 @@
+{
+  "fetched": "2026-12-07",
+  "assets": [
+    {"symbol": "AAPL", "name": "Apple", "decimals": 4, "price_eur": "318.79"},
+    {"symbol": "NVDA", "name": "Nvidia", "decimals": 4, "price_eur": "120.80"},
+    {"symbol": "GOOGL", "name": "Alphabet", "decimals": 4, "price_eur": "266.49"},
+    {"symbol": "MSFT", "name": "Microsoft", "decimals": 4, "price_eur": "416.83"},
+    {"symbol": "AMZN", "name": "Amazon", "decimals": 4, "price_eur": "235.82"},
+    {"symbol": "TSM", "name": "TSMC", "decimals": 4, "price_eur": "316.04"},
+    {"symbol": "META", "name": "Meta", "decimals": 4, "price_eur": "603.58"},
+    {"symbol": "AVGO", "name": "Broadcom", "decimals": 4, "price_eur": "286.02"},
+    {"symbol": "BRK.B", "name": "Berkshire Hathaway", "decimals": 4, "price_eur": "529.62"},
+    {"symbol": "LLY", "name": "Eli Lilly", "decimals": 4, "price_eur": "1310.34"},
+    {"symbol": "BTC", "name": "Bitcoin", "decimals": 8, "price_eur": "43808.79"},
+    {"symbol": "ETH", "name": "Ether", "decimals": 8, "price_eur": "1336.89"},
+    {"symbol": "XRP", "name": "XRP", "decimals": 8, "price_eur": "0.726200"},
+    {"symbol": "BNB", "name": "BNB", "decimals": 8, "price_eur": "413.54"},
+    {"symbol": "SOL", "name": "Solana", "decimals": 8, "price_eur": "55.4200"},
+    {"symbol": "DOGE", "name": "Dogecoin", "decimals": 8, "price_eur": "0.044930"},
+    {"symbol": "ADA", "name": "Cardano", "decimals": 8, "price_eur": "0.118800"},
+    {"symbol": "TRX", "name": "TRON", "decimals": 8, "price_eur": "0.244300"},
+    {"symbol": "LINK", "name": "Chainlink", "decimals": 8, "price_eur": "6.9280"},
+    {"symbol": "AVAX", "name": "Avalanche", "decimals": 8, "price_eur": "5.2190"}
+  ]
+}

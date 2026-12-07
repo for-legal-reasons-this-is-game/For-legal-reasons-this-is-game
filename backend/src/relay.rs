@@ -1,6 +1,7 @@
 use crate::{
     domain::AccountCodeType,
     v1::{AppState, MarketVerdict, activate_market, advance_market, advance_order, remove_market},
+    welcome_bonus,
 };
 use cn_tigerbeetle::{self as tb};
 use sqlx::{self};
@@ -87,6 +88,17 @@ pub async fn relay_loop(state: AppState) {
                             );
                             bad_indices.push(writes.index);
                         }
+                    }
+                }
+
+                // a user account only counts as done once its welcome bonus is settled
+                for (i, row) in v.iter().enumerate() {
+                    if row.code == AccountCodeType::User
+                        && !bad_indices.contains(&i)
+                        && !welcome_bonus::pay(&state, row.aggregate_id, row.ledger, row.user_id)
+                            .await
+                    {
+                        bad_indices.push(i);
                     }
                 }
 

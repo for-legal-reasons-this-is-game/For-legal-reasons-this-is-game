@@ -60,3 +60,7 @@ kubectl apply -f tradingengine/k8s/ -R
 # Everything is served at https://<name>.localhost:8443 (Keycloak at keycloak.localhost): docker
 # publishes that port into the node (see `minikube start` above and keycloak/minikube/edge.yaml).
 # Trust ~/transcendence-notes/local-ca.crt in your browser.
+
+# Markets, prices and house orders, so there is something to trade on from the start
+for d in backend consumer router; do kubectl -n transcendence rollout status deploy/$d --timeout=300s; done
+bash seed.sh || echo "Seeding did not finish; run: make seed"
