@@ -9,12 +9,13 @@
 #  The site is served at https://localhost:8443 (Keycloak at keycloak.localhost).
 # =============================================================================
 DEMO_STATE := $(HOME)/.cache/transcendence-demo.json
+SEED_STATE := $(HOME)/.cache/transcendence-seed.json
 NAMESPACE := transcendence
 IMAGES := backend consumer router tradingengine frontend
 DEPLOYMENTS := backend consumer router frontend
 
 .DEFAULT_GOAL := up
-.PHONY: up down re clean fclean reset build redeploy logs ps demo \
+.PHONY: up down re clean fclean reset build redeploy logs ps seed demo \
         compile_tradingengine compile_backend compile_all
 
 # --- stack -------------------------------------------------------------------
@@ -44,6 +45,10 @@ logs:
 ps:
 	kubectl get pods -A
 
+# Creates the markets and house orders in seed/prices.json. `make up` already does this.
+seed:
+	bash seed.sh
+
 # Fills the running stack with players, markets and trades, to have something to look at.
 demo:
 	bash demo.sh
@@ -58,7 +63,7 @@ clean:
 		read answer; [ "$$answer" = "y" ] || { echo "Cancelled."; exit 1; }; \
 	fi
 	minikube delete
-	rm -f $(DEMO_STATE)
+	rm -f $(DEMO_STATE) $(SEED_STATE)
 
 # clean, plus the images built on this machine.
 fclean: clean
