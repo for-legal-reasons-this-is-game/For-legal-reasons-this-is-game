@@ -18,7 +18,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "e2e-app-secret",
+      "secret": "${OIDC_CLIENT_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
@@ -38,7 +38,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "e2e-backend-secret",
+      "secret": "${KEYCLOAK_BACKEND_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true
@@ -55,7 +55,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "e2e-password",
+          "value": "${E2E_USER_PASSWORD}",
           "temporary": false
         }
       ],
@@ -71,7 +71,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "e2e-password",
+          "value": "${E2E_ADMIN_PASSWORD}",
           "temporary": false
         }
       ],

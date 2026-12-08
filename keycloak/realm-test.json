@@ -10,7 +10,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "test-secret",
+      "secret": "${KEYCLOAK_TEST_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false
@@ -25,7 +25,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "testpassword",
+          "value": "${KEYCLOAK_TEST_PASSWORD}",
           "temporary": false
         }
       ]

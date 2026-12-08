@@ -4,19 +4,23 @@
 #
 # Needs Keycloak (`docker compose up -d` in this folder, realm `e2e`) and a backend started with
 # the matching OIDC_* settings (OIDC_ISSUER_URL=http://localhost:8081/realms/e2e,
-# OIDC_CLIENT_ID=trading-app, OIDC_CLIENT_SECRET=e2e-app-secret,
+# OIDC_CLIENT_ID=trading-app, OIDC_CLIENT_SECRET as in the root .env,
 # OIDC_REDIRECT_URL=http://localhost:8000/api/v1/auth/callback).
 #
 # Usage: e2e-login-test.sh [username] [password]
-#   e2e-login-test.sh                          # a regular user
-#   e2e-login-test.sh e2e-admin e2e-password   # an admin
+#   e2e-login-test.sh              # a regular user
+#   e2e-login-test.sh e2e-admin    # an admin
+# Without a password, the user's one is read from the root .env.
 set -euo pipefail
 
 BACKEND_URL="${BACKEND_URL:-http://localhost:8000}"
 # Must equal the backend's ALLOWED_ORIGIN: logout is a POST, so it needs an Origin header.
 ALLOWED_ORIGIN="${ALLOWED_ORIGIN:-http://localhost:5173}"
 USERNAME="${1:-e2e-user}"
-PASSWORD="${2:-e2e-password}"
+ENV_FILE="$(dirname "$0")/../../.env"
+PASSWORD_KEY=E2E_USER_PASSWORD
+[[ "$USERNAME" == e2e-admin ]] && PASSWORD_KEY=E2E_ADMIN_PASSWORD
+PASSWORD="${2:-$(sed -n "s/^$PASSWORD_KEY=//p" "$ENV_FILE")}"
 
 backend_jar=$(mktemp)
 keycloak_jar=$(mktemp)

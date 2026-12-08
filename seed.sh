@@ -14,10 +14,15 @@ cd "$(dirname "$0")"
 BASE="${BASE:-https://localhost:8443}"
 KC="${KC:-https://keycloak.localhost:8443}"
 CA="${CA:-$HOME/transcendence-notes/local-ca.crt}"
+# the passwords of the accounts it logs in as
+[ -f .env ] || { echo "seed: no .env. Is the stack up? (make)" >&2; exit 1; }
+E2E_ADMIN_PASSWORD="$(sed -n 's/^E2E_ADMIN_PASSWORD=//p' .env)"
+PLAYER_PASSWORD="$(sed -n 's/^PLAYER_PASSWORD=//p' .env)"
+[ -n "$E2E_ADMIN_PASSWORD" ] && [ -n "$PLAYER_PASSWORD" ] || { echo "seed: .env has no passwords. Add them from .env.example" >&2; exit 1; }
 HOUSE_USER="house"
-HOUSE_PASSWORD="game-password"
+HOUSE_PASSWORD="$PLAYER_PASSWORD"
 ADMIN_USER="e2e-admin"
-ADMIN_PASSWORD="e2e-password"
+ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD"
 
 for tool in curl python3 kubectl; do
   command -v "$tool" >/dev/null || { echo "seed: $tool is needed" >&2; exit 1; }

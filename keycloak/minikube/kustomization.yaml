@@ -24,6 +24,10 @@ patches:
               - name: keycloak
                 # imports the realm on the first start; keycloak/setup.sh makes the ConfigMap
                 args: ["start", "--import-realm"]
+                # the values behind the ${...} names in the realm file (keycloak/setup.sh)
+                envFrom:
+                  - secretRef:
+                      name: keycloak-realm-secrets
                 env:
                   - name: KC_HOSTNAME
                     value: "https://keycloak.localhost:8443"
