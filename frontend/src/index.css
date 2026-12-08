@@ -375,3 +375,10 @@ h1.sec-title { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
 .table td .adm-form { font-family: var(--body); font-size: 1rem; white-space: normal; }
 
 @media (prefers-reduced-motion: reduce) { .stack-svg g { animation: none; } }
+
+/* the Rewards nav item's nag */
+.nag { display: inline-block; margin-left: 0.45rem; font-family: var(--mono); font-size: 0.68rem; font-weight: 700; border-radius: var(--r-pill); padding: 0.05rem 0.45rem; background: var(--amber); color: var(--ink); vertical-align: 0.1em; }
+.nag-clock { background: transparent; border: 1.5px solid currentColor; color: inherit; }
+.nag-claim { animation: nag 1.4s ease-in-out infinite; }
+@keyframes nag { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .nag-claim { animation: none; } }

@@ -2,6 +2,11 @@
 // this is the only file to update. Types come from ts-rs.
 import { http } from "./client";
 import type { User } from "../types/User";
+import type { DailyReward } from "../types/DailyReward";
+import type { DailyRewardPayload } from "../types/DailyRewardPayload";
+import type { DailyStatus } from "../types/DailyStatus";
+import type { QuestBoard } from "../types/QuestBoard";
+import type { UserQuest } from "../types/UserQuest";
 import type { Account } from "../types/Account";
 import type { AccountPage } from "../types/AccountPage";
 import type { AccountQuery } from "../types/AccountQuery";
@@ -70,6 +75,14 @@ export const api = {
             http.post<Account>(`/users/${seg(userId)}/accounts`, payload),
         orders: (userId: string, query: OrderQuery) =>
             http.get<OrderPage>(`/users/${seg(userId)}/orders${toQueryString(query)}`),
+    },
+    rewards: {
+        days: () => http.get<DailyReward[]>("/daily-rewards"),
+        setDay: (day: number, payload: DailyRewardPayload) => http.put<DailyReward>(`/daily-rewards/${day}`, payload),
+        daily: (userId: string) => http.get<DailyStatus>(`/users/${seg(userId)}/daily-reward`),
+        claimDaily: (userId: string) => http.post<DailyReward>(`/users/${seg(userId)}/daily-reward/claim`),
+        quests: (userId: string) => http.get<QuestBoard>(`/users/${seg(userId)}/quests`),
+        claimQuest: (userId: string, questId: string) => http.post<UserQuest>(`/users/${seg(userId)}/quests/${seg(questId)}/claim`),
     },
     accounts: {
         get: (accountId: string) => http.get<Account>(`/accounts/${seg(accountId)}`),

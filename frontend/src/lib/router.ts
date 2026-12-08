@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 // Hash routing: no server rewrite rules needed, and the back button works.
-// Routes: #/  #/markets  #/markets/BTC%2FUSD  #/wallet  #/orders
+// Routes: #/  #/markets  #/markets/BTC%2FUSD  #/wallet  #/orders  #/rewards  #/admin
 export function currentPath(): string {
     const h = window.location.hash.replace(/^#/, "");
     return h === "" ? "/" : h;

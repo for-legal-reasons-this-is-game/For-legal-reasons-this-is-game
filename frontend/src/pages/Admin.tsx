@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import type { Ledger } from "../types/Ledger";
@@ -7,6 +7,8 @@ import type { MarketStatus } from "../types/MarketStatus";
 import type { MarketUpdatePayload } from "../types/MarketUpdatePayload";
 import { useLedgers } from "../lib/accounts";
 import { Empty, ErrorNote } from "../components/Note";
+import { PlayerFunds } from "../components/PlayerFunds";
+import { DailyPrizes } from "../components/DailyPrizes";
 import "./Admin.css";
 
 const STATUSES: { id: MarketStatus; label: string }[] = [
@@ -303,27 +305,52 @@ function MarketRow({ market }: { market: Market }) {
 
 function Users() {
     const q = useQuery({ queryKey: ["users"], queryFn: api.users.list });
+    const [openId, setOpenId] = useState<string | null>(null);
+    const [find, setFind] = useState("");
     if (q.isError) return <ErrorNote error={q.error} />;
     if (!q.data) return <p className="dim">Loading players…</p>;
     if (q.data.length === 0) return <Empty title="No players yet">Players appear after their first login.</Empty>;
+    const shown = q.data.filter((u) => u.user_name.toLowerCase().includes(find.trim().toLowerCase()));
     return (
-        <div className="panel scroll">
+        <div className="panel scroll adm-players">
+            <input className="input" type="search" aria-label="Find a player" placeholder="Find a player by name" value={find} onChange={(e) => setFind(e.target.value)} />
+            {shown.length === 0 && <p className="dim">No player by that name.</p>}
             <table className="table rows">
                 <thead>
                     <tr>
                         <th>Name</th>
                         <th>User ID</th>
+                        <th>
+                            <span className="sr">Actions</span>
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
-                    {q.data.map((u) => (
-                        <tr key={u.user_id}>
-                            <td>
-                                <strong>{u.user_name}</strong>
-                            </td>
-                            <td className="dim num wide">{u.user_id}</td>
-                        </tr>
-                    ))}
+                    {shown.map((u) => {
+                        const open = openId === u.user_id;
+                        return (
+                            <Fragment key={u.user_id}>
+                                <tr>
+                                    <td>
+                                        <strong>{u.user_name}</strong>
+                                    </td>
+                                    <td className="dim num wide">{u.user_id}</td>
+                                    <td className="r wide">
+                                        <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpenId(open ? null : u.user_id)}>
+                                            {open ? "Close" : "Add funds"}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {open && (
+                                    <tr>
+                                        <td className="wide" colSpan={3}>
+                                            <PlayerFunds userId={u.user_id} name={u.user_name} />
+                                        </td>
+                                    </tr>
+                                )}
+                            </Fragment>
+                        );
+                    })}
                 </tbody>
             </table>
         </div>
@@ -336,6 +363,20 @@ export function Admin() {
     return (
         <div className="stack">
             <h1 className="sec-title">The house</h1>
+
+            <section className="adm-section" aria-labelledby="adm-u">
+                <h2 id="adm-u" className="adm-h">
+                    Players
+                </h2>
+                <Users />
+            </section>
+
+            <section className="adm-section" aria-labelledby="adm-d">
+                <h2 id="adm-d" className="adm-h">
+                    Daily reward
+                </h2>
+                {ledgers.data && <DailyPrizes ledgers={ledgers.data} />}
+            </section>
 
             <section className="adm-section" aria-labelledby="adm-m">
                 <h2 id="adm-m" className="adm-h">
@@ -394,13 +435,6 @@ export function Admin() {
                     </div>
                 )}
                 <CreateLedger />
-            </section>
-
-            <section className="adm-section" aria-labelledby="adm-u">
-                <h2 id="adm-u" className="adm-h">
-                    Players
-                </h2>
-                <Users />
             </section>
         </div>
     );
