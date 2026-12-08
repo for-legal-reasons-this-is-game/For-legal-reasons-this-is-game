@@ -423,6 +423,7 @@ fn transfer_kind(t: &tb::Transfer) -> &'static str {
         Ok(TransferCodeType::ProvisioningFromSource) => "deposit",
         Ok(TransferCodeType::Hold) => "hold",
         Ok(TransferCodeType::Refund) => "refund",
+        Ok(TransferCodeType::Reward) => "reward",
         Ok(TransferCodeType::CloseAccount) | Err(_) => "unknown",
     }
 }
@@ -454,7 +455,7 @@ pub struct OrderPayload {
 }
 
 /// Converts an amount in human units to the smallest unit of an asset with `decimals` decimals.
-fn to_units(amount: Decimal, decimals: u32) -> Result<u128, StatusCode> {
+pub(crate) fn to_units(amount: Decimal, decimals: u32) -> Result<u128, StatusCode> {
     if amount <= Decimal::ZERO {
         return Err(StatusCode::BAD_REQUEST);
     }

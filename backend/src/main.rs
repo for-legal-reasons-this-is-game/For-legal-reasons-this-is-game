@@ -1,6 +1,6 @@
 use axum::{
     Router,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 
 use axum::middleware::from_fn_with_state;
@@ -9,7 +9,7 @@ use backend::{
         AuthState, config::AuthConfig, extract::require_origin, session::connect_session_store,
         session::session_layer,
     },
-    bootstrap, live_trades, relay,
+    bootstrap, daily, live_trades, quests, relay,
     service::EngineClient,
     v1::{self, AppState},
 };
@@ -130,6 +130,21 @@ async fn main() {
         .route("/markets/{symbol}/ticker", get(v1::fetch_market_ticker))
         .route("/markets/{symbol}/book", get(v1::fetch_market_book))
         .route("/markets/{symbol}/ws", get(live_trades::market_ws))
+        .route("/daily-rewards", get(daily::list_daily_rewards))
+        .route("/daily-rewards/{day}", put(daily::set_daily_reward))
+        .route(
+            "/users/{user_id}/daily-reward",
+            get(daily::fetch_daily_status),
+        )
+        .route(
+            "/users/{user_id}/daily-reward/claim",
+            post(daily::claim_daily_reward),
+        )
+        .route("/users/{user_id}/quests", get(quests::fetch_quests))
+        .route(
+            "/users/{user_id}/quests/{quest_id}/claim",
+            post(quests::claim_quest),
+        )
         .route("/orders/{order_id}", get(v1::fetch_order))
         .route("/orders/{order_id}/trades", get(v1::list_order_trades))
         .with_state(state);

@@ -244,6 +244,8 @@ pub enum TransferCodeType {
     Hold = 4,
     CloseAccount = 5,
     Refund = 6,
+    /// Daily rewards and quests.
+    Reward = 7,
 }
 
 impl TryFrom<i16> for TransferCodeType {
