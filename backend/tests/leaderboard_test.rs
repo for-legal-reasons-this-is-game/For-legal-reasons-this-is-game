@@ -1,112 +1,18 @@
 //! The leaderboard against a real Postgres and TigerBeetle. Needs the same throwaway stack as
 //! `order_test.rs`. `compute` is called directly, so the cache never makes it stale.
 
+mod common;
+
 use backend::leaderboard::compute;
 use backend::service::EngineClient;
-use backend::v1::AppState;
 use cn_tigerbeetle as tb;
 use sqlx::PgPool;
 use std::sync::Arc;
-use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-// --- helpers (same as order_test.rs) ------------------------------------------
+use common::stack::{app, pool, tb_client, tb_create, tb_move, unique_symbol};
 
-static MIGRATED: OnceCell<()> = OnceCell::const_new();
-
-fn database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:5433/backend".to_string())
-}
-
-async fn pool() -> PgPool {
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("connect to postgres");
-    MIGRATED
-        .get_or_init(|| async {
-            sqlx::migrate!("./migrations")
-                .run(&pool)
-                .await
-                .expect("migrations");
-        })
-        .await;
-    pool
-}
-
-fn tb_client() -> Arc<tb::Client> {
-    let cluster = std::env::var("TB_CLUSTER_ID")
-        .map(|v| v.parse().unwrap())
-        .unwrap_or(0);
-    let addresses =
-        std::env::var("TB_IP_ADRESSES").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
-    Arc::new(tb::Client::new(cluster, &addresses).expect("tigerbeetle client"))
-}
-
-async fn redis() -> redis::aio::ConnectionManager {
-    let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6380".to_string());
-    redis::aio::ConnectionManager::new(redis::Client::open(url).expect("redis url"))
-        .await
-        .expect("connect to redis")
-}
-
-fn unique_symbol(prefix: &str) -> String {
-    format!("{prefix}{}", &Uuid::new_v4().simple().to_string()[..10]).to_uppercase()
-}
-
-async fn tb_create(c: &tb::Client, account: tb::Account) {
-    let r = c.create_accounts(&[account]).await.expect("create account");
-    assert!(
-        r.is_empty(),
-        "account rejected: {:?}",
-        r.first().map(|x| &x.result)
-    );
-}
-
-async fn tb_move(c: &tb::Client, debit: u128, credit: u128, amount: u128, ledger: u32) {
-    let r = c
-        .create_transfers(&[tb::Transfer {
-            id: tb::id(),
-            debit_account_id: debit,
-            credit_account_id: credit,
-            amount,
-            ledger,
-            code: 3,
-            ..Default::default()
-        }])
-        .await
-        .expect("create transfer");
-    assert!(
-        r.is_empty(),
-        "transfer rejected: {:?}",
-        r.first().map(|x| &x.result)
-    );
-}
-
-async fn app(pool: &PgPool, c: &Arc<tb::Client>) -> AppState {
-    AppState {
-        pg_connections: pool.clone(),
-        tb_client: c.clone(),
-        redis: redis().await,
-        engine_client: EngineClient::new("http://127.0.0.1:9").expect("engine url"),
-        auth: Arc::new(backend::auth::AuthState::new(
-            backend::auth::config::AuthConfig {
-                issuer_url: "http://127.0.0.1:9/realms/none".into(),
-                client_id: "test".into(),
-                client_secret: "test".into(),
-                redirect_url: "http://localhost:3000/api/v1/auth/callback".into(),
-                frontend_url: "http://localhost:3000/".into(),
-                allowed_origin: "http://localhost:3000".into(),
-                cookie_secure: false,
-                session_idle: std::time::Duration::from_secs(1800),
-                session_max: std::time::Duration::from_secs(8 * 3600),
-                ca_file: None,
-            },
-        )),
-        live_trades: backend::live_trades::LiveTrades::new(16),
-        leaderboard: Default::default(),
-    }
-}
+// --- helpers ------------------------------------------------------------------
 
 async fn user(pool: &PgPool, name: &str, is_house: bool) -> Uuid {
     sqlx::query_scalar("INSERT INTO users (user_name, is_house) VALUES ($1, $2) RETURNING user_id")
@@ -217,7 +123,8 @@ async fn new_ledger(pool: &PgPool) -> i32 {
 #[tokio::test]
 async fn compute_counts_wallets_holds_and_prices_and_hides_the_house() {
     let (pool, c) = (pool().await, tb_client());
-    let state = app(&pool, &c).await;
+    let engine = EngineClient::new("http://127.0.0.1:9").expect("engine url");
+    let state = app(&pool, &c, engine).await;
 
     let eur: i32 = sqlx::query_scalar("SELECT ledger_id FROM ledgers WHERE symbol = 'EUR'")
         .fetch_one(&pool)

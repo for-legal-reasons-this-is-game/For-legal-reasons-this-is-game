@@ -3,6 +3,7 @@
 //! own, because it is a folder.
 
 pub mod auth;
+pub mod stack;
 
 use tokio::task::JoinHandle;
 

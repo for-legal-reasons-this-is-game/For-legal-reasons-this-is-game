@@ -17,12 +17,12 @@ use backend::service::EngineClient;
 use backend::v1::{self, AppState, advance_order};
 use cn_tigerbeetle as tb;
 use common::auth::mint_session_in;
+use common::stack::{app, pool, tb_client, tb_create, tb_move, unique_symbol};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::OnceCell;
 use tonic::codegen::tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Request, Response, Status};
 use tower_sessions::MemoryStore;
@@ -30,82 +30,11 @@ use uuid::Uuid;
 
 // --- helpers ----------------------------------------------------------------
 
-static MIGRATED: OnceCell<()> = OnceCell::const_new();
-
-fn database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:5433/backend".to_string())
-}
-
-async fn pool() -> PgPool {
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("connect to postgres");
-    MIGRATED
-        .get_or_init(|| async {
-            sqlx::migrate!("./migrations")
-                .run(&pool)
-                .await
-                .expect("migrations");
-        })
-        .await;
-    pool
-}
-
-fn tb_client() -> Arc<tb::Client> {
-    let cluster = std::env::var("TB_CLUSTER_ID")
-        .map(|v| v.parse().unwrap())
-        .unwrap_or(0);
-    let addresses =
-        std::env::var("TB_IP_ADRESSES").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
-    Arc::new(tb::Client::new(cluster, &addresses).expect("tigerbeetle client"))
-}
-
-async fn redis() -> redis::aio::ConnectionManager {
-    let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6380".to_string());
-    redis::aio::ConnectionManager::new(redis::Client::open(url).expect("redis url"))
-        .await
-        .expect("connect to redis")
-}
-
-fn unique_symbol(prefix: &str) -> String {
-    format!("{prefix}{}", &Uuid::new_v4().simple().to_string()[..10]).to_uppercase()
-}
-
 const MUST_NOT_OVERDRAW: tb::AccountFlags = tb::AccountFlags::DebitsMustNotExceedCredits;
 
 async fn balance(c: &tb::Client, id: u128) -> (u128, u128) {
     let a = c.lookup_accounts(&[id]).await.expect("lookup").remove(0);
     (a.debits_posted, a.credits_posted)
-}
-
-async fn tb_create(c: &tb::Client, account: tb::Account) {
-    let r = c.create_accounts(&[account]).await.expect("create account");
-    assert!(
-        r.is_empty(),
-        "account rejected: {:?}",
-        r.first().map(|x| &x.result)
-    );
-}
-
-async fn tb_move(c: &tb::Client, debit: u128, credit: u128, amount: u128, ledger: u32) {
-    let r = c
-        .create_transfers(&[tb::Transfer {
-            id: tb::id(),
-            debit_account_id: debit,
-            credit_account_id: credit,
-            amount,
-            ledger,
-            code: 3,
-            ..Default::default()
-        }])
-        .await
-        .expect("create transfer");
-    assert!(
-        r.is_empty(),
-        "transfer rejected: {:?}",
-        r.first().map(|x| &x.result)
-    );
 }
 
 struct World {
@@ -523,31 +452,6 @@ async fn acting_as(store: &MemoryStore, user: Uuid, role: Role) -> reqwest::Clie
         .default_headers(headers)
         .build()
         .unwrap()
-}
-
-async fn app(pool: &PgPool, c: &Arc<tb::Client>, engine: EngineClient) -> AppState {
-    AppState {
-        pg_connections: pool.clone(),
-        tb_client: c.clone(),
-        redis: redis().await,
-        engine_client: engine,
-        auth: Arc::new(backend::auth::AuthState::new(
-            backend::auth::config::AuthConfig {
-                issuer_url: "http://127.0.0.1:9/realms/none".into(),
-                client_id: "test".into(),
-                client_secret: "test".into(),
-                redirect_url: "http://localhost:3000/api/v1/auth/callback".into(),
-                frontend_url: "http://localhost:3000/".into(),
-                allowed_origin: "http://localhost:3000".into(),
-                cookie_secure: false,
-                session_idle: std::time::Duration::from_secs(1800),
-                session_max: std::time::Duration::from_secs(8 * 3600),
-                ca_file: None,
-            },
-        )),
-        live_trades: backend::live_trades::LiveTrades::new(16),
-        leaderboard: Default::default(),
-    }
 }
 
 // --- advance_order -----------------------------------------------------------------
