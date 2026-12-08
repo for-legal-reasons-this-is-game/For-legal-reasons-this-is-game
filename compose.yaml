@@ -234,6 +234,7 @@ services:
       - "8081:8081"
     volumes:
       - ./keycloak/realm-e2e.json:/opt/keycloak/data/import/realm-e2e.json:ro
+      - ./keycloak/theme/flr:/opt/keycloak/themes/flr:ro
     networks:
       default:
         aliases:

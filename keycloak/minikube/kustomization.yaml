@@ -31,10 +31,27 @@ patches:
                   - name: realm
                     mountPath: /opt/keycloak/data/import
                     readOnly: true
+                  - name: theme
+                    mountPath: /opt/keycloak/themes/flr
+                    readOnly: true
             volumes:
               - name: realm
                 configMap:
                   name: keycloak-realm
+              # the login pages (keycloak/theme); keycloak/setup.sh makes the ConfigMap, whose keys
+              # are flat, so the folders are put back here
+              - name: theme
+                configMap:
+                  name: keycloak-theme
+                  optional: true
+                  items:
+                    - { key: theme.properties, path: login/theme.properties }
+                    - { key: messages_en.properties, path: login/messages/messages_en.properties }
+                    - { key: flr.css, path: login/resources/css/flr.css }
+                    - { key: chip.svg, path: login/resources/img/chip.svg }
+                    - { key: unbounded.woff2, path: login/resources/fonts/unbounded.woff2 }
+                    - { key: schibsted-grotesk.woff2, path: login/resources/fonts/schibsted-grotesk.woff2 }
+                    - { key: martian-mono.woff2, path: login/resources/fonts/martian-mono.woff2 }
   - target:
       kind: HorizontalPodAutoscaler
       name: keycloak
