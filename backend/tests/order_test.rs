@@ -546,6 +546,7 @@ async fn app(pool: &PgPool, c: &Arc<tb::Client>, engine: EngineClient) -> AppSta
             },
         )),
         live_trades: backend::live_trades::LiveTrades::new(16),
+        leaderboard: Default::default(),
     }
 }
 

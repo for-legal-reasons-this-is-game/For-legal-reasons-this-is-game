@@ -4,6 +4,7 @@ pub mod consumer;
 pub mod daily;
 pub mod domain;
 pub mod hmac_utils;
+pub mod leaderboard;
 pub mod live_trades;
 pub mod payout;
 pub mod quest_rules;

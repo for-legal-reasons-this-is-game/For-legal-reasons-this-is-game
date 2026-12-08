@@ -89,7 +89,7 @@ async fn callback(
     }
 
     let tokens = auth.oidc.finish_login(&code, &pre).await?;
-    let user_id = upsert_user(&pool, &tokens.sub, &tokens.username)
+    let user_id = upsert_user(&pool, &tokens.sub, &tokens.username, tokens.is_house)
         .await
         .map_err(|e| {
             println!("AUTH: could not save the user: {e}");

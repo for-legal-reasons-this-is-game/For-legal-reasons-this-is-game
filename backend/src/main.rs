@@ -9,7 +9,7 @@ use backend::{
         AuthState, config::AuthConfig, extract::require_origin, session::connect_session_store,
         session::session_layer,
     },
-    bootstrap, daily, live_trades, quests, relay,
+    bootstrap, daily, leaderboard, live_trades, quests, relay,
     service::EngineClient,
     v1::{self, AppState},
 };
@@ -77,6 +77,7 @@ async fn main() {
         engine_client,
         auth: auth.clone(),
         live_trades: live_trades::LiveTrades::new(1024),
+        leaderboard: Default::default(),
     };
 
     bootstrap::run(&state)
@@ -95,6 +96,7 @@ async fn main() {
     let v1 = Router::new()
         .nest("/auth", backend::auth::handlers::router())
         .route("/users", get(v1::list_users))
+        .route("/leaderboard", get(leaderboard::fetch_leaderboard))
         .route("/users/{user_id}/accounts", get(v1::list_user_accounts))
         .route("/users/{user_id}/accounts", post(v1::create_account))
         .route("/users/{user_id}", get(v1::fetch_user))

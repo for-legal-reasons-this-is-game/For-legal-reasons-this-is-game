@@ -23,10 +23,25 @@ fn fresh_sub() -> String {
 // --- upsert_user ----------------------------------------------------------------------
 
 #[tokio::test]
+async fn every_login_rewrites_the_house_flag() {
+    let pool = pool().await;
+    let sub = fresh_sub();
+    let flag = |id: Uuid| {
+        sqlx::query_scalar::<_, bool>("SELECT is_house FROM users WHERE user_id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+    };
+    let id = upsert_user(&pool, &sub, "h", true).await.unwrap();
+    assert!(flag(id).await.unwrap());
+    upsert_user(&pool, &sub, "h", false).await.unwrap();
+    assert!(!flag(id).await.unwrap());
+}
+
+#[tokio::test]
 async fn first_login_creates_user() {
     let pool = pool().await;
     let sub = fresh_sub();
-    let id = upsert_user(&pool, &sub, "alice").await.unwrap();
+    let id = upsert_user(&pool, &sub, "alice", false).await.unwrap();
     let (name, stored_sub): (String, Option<String>) =
         sqlx::query_as("SELECT user_name, keycloak_sub FROM users WHERE user_id = $1")
             .bind(id)
@@ -41,8 +56,8 @@ async fn first_login_creates_user() {
 async fn second_login_returns_same_user_id() {
     let pool = pool().await;
     let sub = fresh_sub();
-    let first = upsert_user(&pool, &sub, "alice").await.unwrap();
-    let second = upsert_user(&pool, &sub, "alice").await.unwrap();
+    let first = upsert_user(&pool, &sub, "alice", false).await.unwrap();
+    let second = upsert_user(&pool, &sub, "alice", false).await.unwrap();
     assert_eq!(first, second);
 }
 
@@ -50,8 +65,8 @@ async fn second_login_returns_same_user_id() {
 async fn username_change_is_copied() {
     let pool = pool().await;
     let sub = fresh_sub();
-    let id = upsert_user(&pool, &sub, "alice").await.unwrap();
-    upsert_user(&pool, &sub, "alice2").await.unwrap();
+    let id = upsert_user(&pool, &sub, "alice", false).await.unwrap();
+    upsert_user(&pool, &sub, "alice2", false).await.unwrap();
     let name: String = sqlx::query_scalar("SELECT user_name FROM users WHERE user_id = $1")
         .bind(id)
         .fetch_one(&pool)
@@ -68,7 +83,7 @@ async fn concurrent_first_logins_create_one_row() {
     for _ in 0..10 {
         let (pool, sub) = (pool.clone(), sub.clone());
         tasks.push(tokio::spawn(async move {
-            upsert_user(&pool, &sub, "bob").await.unwrap()
+            upsert_user(&pool, &sub, "bob", false).await.unwrap()
         }));
     }
     let mut ids = Vec::new();

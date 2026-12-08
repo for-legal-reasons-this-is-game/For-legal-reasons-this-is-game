@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 use super::config::AuthConfig;
-use super::policy::{Role, role_from_realm_roles};
+use super::policy::{Role, is_house, role_from_realm_roles};
 use super::session::{PreLogin, unix_now};
 
 /// Lifetime assumed for an access token when Keycloak does not say, in seconds.
@@ -77,6 +77,8 @@ pub struct Tokens {
     pub sub: String,
     pub username: String,
     pub role: Role,
+    /// See [`is_house`].
+    pub is_house: bool,
     pub refresh_token: String,
     /// Unix seconds at which the access token expires.
     pub access_expires_at: i64,
@@ -374,6 +376,7 @@ fn tokens_from(
         sub,
         username,
         role: role_from_realm_roles(&roles),
+        is_house: is_house(&roles),
         refresh_token,
         access_expires_at: unix_now() + lifetime,
     })
