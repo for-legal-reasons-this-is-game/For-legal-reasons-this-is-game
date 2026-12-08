@@ -7,6 +7,8 @@
 #    ConfigMap local-ca (transcendence namespace) for the backend to trust, and saved to
 #    $LOCAL_CA_EXPORT for your browser.
 #  - makes the ConfigMap keycloak-realm from keycloak/realm-e2e.json, which Keycloak imports
+#  - makes Keycloak's Secrets from .env: its admin and database passwords (only if they are not
+#    there yet, because the database keeps the one it was made with) and the realm's passwords
 #  - makes the ConfigMap keycloak-theme from keycloak/theme, the login pages, and selects it
 #  - sends keycloak.localhost to the ingress controller inside the cluster (CoreDNS rewrite)
 #  - applies keycloak/minikube and waits for Keycloak
@@ -59,6 +61,29 @@ printf '%s\n' "$CA" >"$LOCAL_CA_EXPORT"
 log "CA certificate for your browser: $LOCAL_CA_EXPORT"
 
 # --- realm -----------------------------------------------------------------------------
+[ -f "$ROOT/.env" ] || die "no .env: copy .env.example"
+(
+  set -a && . "$ROOT/.env" && set +a
+  for v in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD OIDC_CLIENT_SECRET KEYCLOAK_BACKEND_SECRET \
+    E2E_USER_PASSWORD E2E_ADMIN_PASSWORD; do
+    [ -n "${!v:-}" ] || die "$v is not set in .env: add it from .env.example"
+  done
+  # never overwritten: Postgres and Keycloak take these on their first start and keep them
+  kubectl -n keycloak get secret keycloak-db-credentials >/dev/null 2>&1 ||
+    kubectl -n keycloak create secret generic keycloak-db-credentials \
+      --from-literal=POSTGRES_USER=keycloak --from-literal=POSTGRES_DB=keycloak \
+      --from-literal=POSTGRES_PASSWORD="$KEYCLOAK_DB_PASSWORD" >/dev/null
+  kubectl -n keycloak get secret keycloak-admin-credentials >/dev/null 2>&1 ||
+    kubectl -n keycloak create secret generic keycloak-admin-credentials \
+      --from-literal=KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+      --from-literal=KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
+  kubectl -n keycloak create secret generic keycloak-realm-secrets \
+    --from-literal=OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" \
+    --from-literal=KEYCLOAK_BACKEND_SECRET="$KEYCLOAK_BACKEND_SECRET" \
+    --from-literal=E2E_USER_PASSWORD="$E2E_USER_PASSWORD" \
+    --from-literal=E2E_ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+)
 kubectl -n keycloak create configmap keycloak-realm \
   --from-file=realm-e2e.json="$ROOT/keycloak/realm-e2e.json" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null

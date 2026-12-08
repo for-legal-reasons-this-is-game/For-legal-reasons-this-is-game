@@ -11,18 +11,22 @@
 # Needs the stack up and seeded (`make`), curl, python3 and kubectl. Safe to run again: players and
 # accounts that exist are reused, and each account is only funded once.
 #
-# Players (password for all of them: game-password):  whale  ace  maverick  rookie
-# The house (admin):                                   e2e-admin / e2e-password
+# Players:            whale  ace  maverick  rookie   (password: PLAYER_PASSWORD in .env)
+# The house (admin):  e2e-admin                      (password: E2E_ADMIN_PASSWORD in .env)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 BASE="${BASE:-https://localhost:8443}"
 KC="${KC:-https://keycloak.localhost:8443}"
 CA="${CA:-$HOME/transcendence-notes/local-ca.crt}"
+# the passwords of the accounts it logs in as
+[ -f .env ] || { echo "demo: no .env. Is the stack up? (make)" >&2; exit 1; }
+E2E_ADMIN_PASSWORD="$(sed -n 's/^E2E_ADMIN_PASSWORD=//p' .env)"
+PLAYER_PASSWORD="$(sed -n 's/^PLAYER_PASSWORD=//p' .env)"
+[ -n "$E2E_ADMIN_PASSWORD" ] && [ -n "$PLAYER_PASSWORD" ] || { echo "demo: .env has no passwords. Add them from .env.example" >&2; exit 1; }
 PLAYERS="whale ace maverick rookie"
-PLAYER_PASSWORD="game-password"
 ADMIN_USER="e2e-admin"
-ADMIN_PASSWORD="e2e-password"
+ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD"
 ROUNDS=60
 LIVE=0
 case "${1:-}" in

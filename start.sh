@@ -64,3 +64,4 @@ kubectl apply -f tradingengine/k8s/ -R
 # Markets, prices and house orders, so there is something to trade on from the start
 for d in backend consumer router; do kubectl -n transcendence rollout status deploy/$d --timeout=300s; done
 bash seed.sh || echo "Seeding did not finish; run: make seed"
+echo "The passwords to log in with are in .env (E2E_ADMIN_PASSWORD, E2E_USER_PASSWORD, PLAYER_PASSWORD)"
