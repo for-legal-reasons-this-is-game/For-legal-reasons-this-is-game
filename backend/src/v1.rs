@@ -3151,6 +3151,9 @@ pub async fn fetch_market_ticker(
         r#"SELECT
                (SELECT price FROM trades WHERE market_id = $1
                 ORDER BY engine_time DESC, trade_id DESC LIMIT 1) AS last_price,
+               (SELECT price FROM trades
+                WHERE market_id = $1 AND engine_time < now() - interval '24 hours'
+                ORDER BY engine_time DESC, trade_id DESC LIMIT 1) AS previous_price,
                w.open, w.high, w.low, w.base_volume, w.quote_volume, w.trade_count
            FROM (
                SELECT (array_agg(price ORDER BY engine_time ASC, trade_id ASC))[1] AS open,
