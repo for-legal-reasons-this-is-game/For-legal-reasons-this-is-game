@@ -43,14 +43,7 @@ body#keycloak-bg::after {
   mask-image: radial-gradient(circle at 92% 0%, #000 0, transparent 46%), radial-gradient(circle at 4% 100%, #000 0, transparent 38%);
 }
 
-/* legal strip */
-body#keycloak-bg::before {
-  content: "18+   Simulated trading. No real money moves, and no real money comes back. Please lose responsibly.";
-  position: absolute; inset: 0 0 auto; background: var(--amber); color: var(--ink); white-space: pre-wrap;
-  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; padding: 0.4rem 1rem; text-align: center;
-}
-
-.pf-v5-c-login { padding-block: 3.5rem 2rem; justify-content: center; }
+.pf-v5-c-login { padding-block: 2rem; justify-content: center; }
 .pf-v5-c-login__container { grid-template-columns: minmax(0, 29rem); grid-template-areas: "header" "main"; width: 100%; max-width: none; justify-content: center; padding-inline: 1rem; }
 
 /* wordmark */

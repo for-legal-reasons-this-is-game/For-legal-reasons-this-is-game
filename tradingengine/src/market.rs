@@ -14,8 +14,10 @@ use crate::wire::required;
 /// [`PlaceOrderResponse`](proto::PlaceOrderResponse)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placed {
-    /// `New` `PartiallyFilled` or `Filled`
+    /// `New` `PartiallyFilled` `Filled` or `Cancelled`
     pub status: OrderStatus,
+    /// the order as it ended, when it was cancelled to not trade with its own holder
+    pub self_trade: Option<RestingOrder>,
     pub filled_base: BaseQuantity,
     pub filled_quote: QuoteQuantity,
     pub fills: Vec<Fill>,
@@ -107,12 +109,14 @@ impl MarketInfo {
         let filled_base = execution.total_filled_quantity()?;
 
         let status = match execution.resting_order_id() {
+            _ if execution.self_trade().is_some() => OrderStatus::Cancelled,
             None => OrderStatus::Filled,
             Some(_) if filled_base.is_zero() => OrderStatus::New,
             Some(_) => OrderStatus::PartiallyFilled,
         };
         Ok(Placed {
             status,
+            self_trade: execution.self_trade().cloned(),
             filled_base,
             filled_quote,
             fills: execution.fills().to_vec(),

@@ -12,6 +12,10 @@ import { Admin } from "./pages/Admin";
 import { LoginCall } from "./components/LoginCall";
 import { Tape } from "./components/Tape";
 import { Payout } from "./components/Payout";
+import { Rewards } from "./pages/Rewards";
+import { RewardsLink } from "./components/RewardsLink";
+import { QuestParty } from "./components/QuestParty";
+import { NewQuest } from "./components/NewQuest";
 
 function Shell({ me, path, children }: { me: Me | null; path: string; children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -36,9 +40,6 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
 
     return (
         <div className="shell">
-            <div className="legalstrip">
-                Simulated trading. No real money moves, and no real money comes back. Please lose responsibly.
-            </div>
             <header className="topbar">
                 <a className="wordmark" href="#/">
                     <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -57,6 +58,7 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                     {link("/", "Markets", path === "/" || path.startsWith("/markets"))}
                     {link("/wallet", "Wallet", path === "/wallet")}
                     {link("/orders", "Orders", path === "/orders")}
+                    {me && <RewardsLink userId={me.user_id} active={path === "/rewards"} />}
                     {me?.role === "admin" && link("/admin", "Admin", path === "/admin")}
                 </nav>
                 <div className="who">
@@ -80,6 +82,8 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
             <Tape />
             <main>{children}</main>
             {me && <Payout key={me.user_id} userId={me.user_id} />}
+            {me && <QuestParty key={`quest-${me.user_id}`} userId={me.user_id} />}
+            {me && <NewQuest key={`new-quest-${me.user_id}`} userId={me.user_id} quiet={path === "/rewards"} />}
             <footer className="footer">
                 <p className="fine">
                     * Everything on this site is a game. Balances, prices and trades are simulated by
@@ -103,6 +107,7 @@ function Body({ me, path }: { me: Me | null; path: string }) {
     }
     if (path === "/wallet") return me ? <Wallet me={me} /> : <LoginCall what="your wallet" />;
     if (path === "/orders") return me ? <Orders me={me} /> : <LoginCall what="your orders" />;
+    if (path === "/rewards") return me ? <Rewards me={me} /> : <LoginCall what="your rewards" />;
     if (path === "/admin") {
         if (!me) return <LoginCall what="the admin desk" />;
         if (me.role !== "admin")

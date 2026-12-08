@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "uuidv7";
 import { api, errorMessage } from "../api";
 import type { Market } from "../types/Market";
@@ -92,6 +92,14 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
                 }),
             );
         },
+    });
+
+    // the reply comes before the engine's verdict, so look at the order until it has one
+    const verdict = useQuery({
+        queryKey: ["orders", done?.order_id],
+        queryFn: () => api.orders.get(done!.order_id),
+        enabled: !!done && done.submission !== "rejected",
+        refetchInterval: (q) => (q.state.data?.status ? false : 1500),
     });
 
     const closed = market.status !== "trading";
@@ -200,7 +208,9 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
 
             {done && (
                 <div className={`msg ${done.submission === "rejected" ? "msg-error" : "msg-ok"}`} role="status">
-                    {SUBMISSION_NOTE[done.submission]}
+                    {verdict.data?.cancel_reason === "self_trade"
+                        ? "Stopped: this order would have traded with your own waiting order."
+                        : SUBMISSION_NOTE[done.submission]}
                     {done.reject_reason ? ` Reason: ${words(done.reject_reason)}.` : ""}
                     {done.reject_detail ? ` ${done.reject_detail}` : ""}
                 </div>

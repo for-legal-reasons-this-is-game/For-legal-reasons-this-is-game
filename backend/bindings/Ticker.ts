@@ -6,10 +6,11 @@ export type Ticker = { market: string,
  */
 last_price: string | null, open: string | null, high: string | null, low: string | null, 
 /**
- * `last_price - open`
+ * `last_price` minus the last price from before the window, or minus `open` if the market
+ * hadn't traded before it
  */
 change: string | null, 
 /**
- * `change / open * 100`
+ * `change` as a percentage of the price it is measured from
  */
 change_percent: string | null, base_volume: string, quote_volume: string, trade_count: number, };

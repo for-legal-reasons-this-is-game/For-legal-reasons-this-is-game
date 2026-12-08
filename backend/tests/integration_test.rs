@@ -1374,3 +1374,342 @@ async fn relay_activated_eur_account_gets_the_bonus() {
     wait_for_active(&c, &account_id).await;
     assert_eq!(posted_balance(&c, &account_id).await, "500.00");
 }
+
+// --- daily rewards ----------------------------------------------------------
+
+async fn read_json(c: &reqwest::Client, path: &str) -> Value {
+    let res = c
+        .get(format!("{}{path}", base()))
+        .send()
+        .await
+        .expect("send");
+    expect_status(res, 200).await
+}
+
+async fn status_of(req: reqwest::RequestBuilder) -> u16 {
+    req.send().await.expect("send").status().as_u16()
+}
+
+/// Days 1 and 2 of the streak. Every test sets the same values, as the table is shared.
+async fn configure_daily_rewards() {
+    let admin = client().await;
+    for (day, amount) in [(1, "5"), (2, "10")] {
+        let res = admin
+            .put(format!("{}/daily-rewards/{day}", base()))
+            .json(&json!({ "asset": "EUR", "amount": amount }))
+            .send()
+            .await
+            .expect("send set daily reward");
+        expect_status(res, 200).await;
+    }
+}
+
+/// A user with an active EUR account (which holds the 500 welcome bonus).
+async fn eur_player() -> (String, String) {
+    let user_id = create_user().await;
+    let (_, body) = create_account(&user_id, "EUR").await;
+    let account = body["account_id"].as_str().expect("account_id").to_string();
+    wait_for_active(&client().await, &account).await;
+    (user_id, account)
+}
+
+fn claim_daily(c: &reqwest::Client, user_id: &str) -> reqwest::RequestBuilder {
+    c.post(format!("{}/users/{user_id}/daily-reward/claim", base()))
+}
+
+#[tokio::test]
+async fn daily_reward_config_is_admin_only_and_validated() {
+    configure_daily_rewards().await;
+    let admin = client().await;
+    let player = user_client(&create_user().await).await;
+    let put = |c: &reqwest::Client, day: i32, asset: &str, amount: &str| {
+        c.put(format!("{}/daily-rewards/{day}", base()))
+            .json(&json!({ "asset": asset, "amount": amount }))
+    };
+
+    assert_eq!(status_of(put(&player, 1, "EUR", "5")).await, 403);
+    assert_eq!(status_of(put(&admin, 3, "EUR", "0")).await, 400);
+    assert_eq!(status_of(put(&admin, 3, "EUR", "0.001")).await, 400);
+    assert_eq!(status_of(put(&admin, 8, "EUR", "5")).await, 400);
+    assert_eq!(status_of(put(&admin, 0, "EUR", "5")).await, 400);
+    assert_eq!(status_of(put(&admin, 3, "NOPE", "5")).await, 404);
+
+    let days = read_json(&player, "/daily-rewards").await;
+    let first = days
+        .as_array()
+        .expect("array")
+        .iter()
+        .find(|d| d["day"] == 1)
+        .expect("day 1");
+    assert_eq!(first["asset"], "EUR");
+    assert_eq!(first["amount"], "5.00");
+}
+
+#[tokio::test]
+async fn daily_reward_is_claimed_once() {
+    configure_daily_rewards().await;
+    let (user_id, account) = eur_player().await;
+    let c = user_client(&user_id).await;
+    let path = format!("/users/{user_id}/daily-reward");
+
+    let before = read_json(&c, &path).await;
+    assert_eq!(before["day"], 1);
+    assert_eq!(before["claimable"], true);
+
+    let paid = expect_status(claim_daily(&c, &user_id).send().await.unwrap(), 201).await;
+    assert_eq!(paid["amount"], "5.00");
+    assert_eq!(posted_balance(&c, &account).await, "505.00");
+    assert_eq!(status_of(claim_daily(&c, &user_id)).await, 409);
+    assert_eq!(posted_balance(&c, &account).await, "505.00");
+
+    let after = read_json(&c, &path).await;
+    assert_eq!(after["claimable"], false);
+    assert_eq!(after["claimed_today"], true);
+
+    let history = read_json(&c, &format!("/accounts/{account}/transfers")).await;
+    assert_eq!(history["items"][0]["kind"], "reward");
+
+    // nobody claims for someone else
+    assert_eq!(status_of(claim_daily(&client().await, &user_id)).await, 403);
+}
+
+#[tokio::test]
+async fn parallel_daily_claims_pay_once() {
+    configure_daily_rewards().await;
+    let (user_id, account) = eur_player().await;
+    let c = user_client(&user_id).await;
+
+    let (a, b, d) = tokio::join!(
+        status_of(claim_daily(&c, &user_id)),
+        status_of(claim_daily(&c, &user_id)),
+        status_of(claim_daily(&c, &user_id)),
+    );
+    let mut got = [a, b, d];
+    got.sort();
+    assert_eq!(got, [201, 409, 409]);
+    assert_eq!(posted_balance(&c, &account).await, "505.00");
+}
+
+#[tokio::test]
+async fn daily_reward_needs_an_open_wallet() {
+    configure_daily_rewards().await;
+    let nobody = create_user().await;
+    let c = user_client(&nobody).await;
+    assert_eq!(status_of(claim_daily(&c, &nobody)).await, 409);
+    let status = read_json(&c, &format!("/users/{nobody}/daily-reward")).await;
+    assert_eq!(status["needs_wallet"], true);
+    assert_eq!(status["claimable"], false);
+
+    let (user_id, account) = eur_player().await;
+    let c = user_client(&user_id).await;
+    let close = c.post(format!("{}/accounts/{account}/close", base()));
+    assert_eq!(status_of(close).await, 204);
+    assert_eq!(status_of(claim_daily(&c, &user_id)).await, 409);
+    let reopen = c.post(format!("{}/accounts/{account}/reopen", base()));
+    assert_eq!(status_of(reopen).await, 204);
+    assert_eq!(status_of(claim_daily(&c, &user_id)).await, 201);
+}
+
+#[tokio::test]
+async fn daily_streak_advances_and_resets() {
+    configure_daily_rewards().await;
+    let (user_id, account) = eur_player().await;
+    let c = user_client(&user_id).await;
+    let pool = pg().await;
+    let age_claims = async |days: i32| {
+        sqlx::query("UPDATE daily_claims SET claim_date = claim_date - $2 WHERE user_id = $1")
+            .bind(Uuid::parse_str(&user_id).unwrap())
+            .bind(days)
+            .execute(&pool)
+            .await
+            .expect("age claims");
+    };
+
+    assert_eq!(status_of(claim_daily(&c, &user_id)).await, 201);
+    age_claims(1).await;
+    let second = expect_status(claim_daily(&c, &user_id).send().await.unwrap(), 201).await;
+    assert_eq!(second["day"], 2);
+    assert_eq!(posted_balance(&c, &account).await, "515.00");
+
+    // a day missed
+    age_claims(2).await;
+    let status = read_json(&c, &format!("/users/{user_id}/daily-reward")).await;
+    assert_eq!(status["day"], 1);
+}
+
+/// Many requests at once must not leave the server waiting on its own database connections.
+#[tokio::test]
+async fn many_daily_requests_at_once_are_all_answered() {
+    configure_daily_rewards().await;
+    let (user_id, account) = eur_player().await;
+    let c = user_client(&user_id).await;
+
+    let mut reads = tokio::task::JoinSet::new();
+    for _ in 0..40 {
+        let url = format!("{}/users/{user_id}/daily-reward", base());
+        reads.spawn(status_of(c.get(url)));
+    }
+    assert!(reads.join_all().await.iter().all(|s| *s == 200));
+
+    let mut claims = tokio::task::JoinSet::new();
+    for _ in 0..40 {
+        claims.spawn(status_of(claim_daily(&c, &user_id)));
+    }
+    let got = claims.join_all().await;
+    assert_eq!(got.iter().filter(|s| **s == 201).count(), 1, "{got:?}");
+    assert_eq!(got.iter().filter(|s| **s == 409).count(), 39, "{got:?}");
+    assert_eq!(posted_balance(&c, &account).await, "505.00");
+}
+
+// --- quests -----------------------------------------------------------------
+
+async fn quest_board(c: &reqwest::Client, user_id: &str) -> Value {
+    read_json(c, &format!("/users/{user_id}/quests")).await
+}
+
+fn claim_quest(c: &reqwest::Client, user_id: &str, quest_id: &str) -> reqwest::RequestBuilder {
+    c.post(format!(
+        "{}/users/{user_id}/quests/{quest_id}/claim",
+        base()
+    ))
+}
+
+#[tokio::test]
+async fn new_player_gets_the_wallet_quest_and_is_paid_once() {
+    let user_id = create_user().await;
+    let c = user_client(&user_id).await;
+
+    let board = quest_board(&c, &user_id).await;
+    let quest = &board["current"];
+    assert_eq!(quest["title"], "Open a wallet for an asset you don't have");
+    assert_eq!(quest["reward_eur"], "2");
+    assert_eq!(quest["completed"], false);
+    let id = quest["quest_id"].as_str().expect("quest_id").to_string();
+    assert_eq!(status_of(claim_quest(&c, &user_id, &id)).await, 409);
+
+    let (_, body) = create_account(&user_id, "EUR").await;
+    let account = body["account_id"].as_str().expect("account_id").to_string();
+    wait_for_active(&c, &account).await;
+    let board = quest_board(&c, &user_id).await;
+    assert_eq!(board["current"]["completed"], true);
+    assert_eq!(board["claimable"][0]["quest_id"], id.as_str());
+
+    let (a, b) = tokio::join!(
+        status_of(claim_quest(&c, &user_id, &id)),
+        status_of(claim_quest(&c, &user_id, &id)),
+    );
+    let mut got = [a, b];
+    got.sort();
+    assert_eq!(got, [201, 409]);
+    assert_eq!(posted_balance(&c, &account).await, "502.00");
+    let board = quest_board(&c, &user_id).await;
+    assert_eq!(board["current"]["claimed"], true);
+    assert_eq!(board["claimable"].as_array().expect("array").len(), 0);
+}
+
+#[tokio::test]
+async fn quest_is_replaced_after_five_minutes() {
+    let user_id = create_user().await;
+    let c = user_client(&user_id).await;
+    let first = quest_board(&c, &user_id).await["current"]["quest_id"].clone();
+    assert_eq!(
+        quest_board(&c, &user_id).await["current"]["quest_id"],
+        first
+    );
+
+    sqlx::query(
+        "UPDATE quests SET assigned_at = assigned_at - interval '6 minutes' WHERE user_id = $1",
+    )
+    .bind(Uuid::parse_str(&user_id).unwrap())
+    .execute(&pg().await)
+    .await
+    .expect("age quest");
+    let second = quest_board(&c, &user_id).await["current"]["quest_id"].clone();
+    assert_ne!(first, second);
+
+    // someone else's quest can't be claimed, and admins don't read quests
+    let other = create_user().await;
+    let o = user_client(&other).await;
+    let claim = claim_quest(&o, &other, first.as_str().expect("id"));
+    assert_eq!(status_of(claim).await, 404);
+    let admin = client().await;
+    let read = admin.get(format!("{}/users/{user_id}/quests", base()));
+    assert_eq!(status_of(read).await, 403);
+}
+
+#[tokio::test]
+async fn unanswered_orders_complete_nothing() {
+    let (user_id, eur_account) = eur_player().await;
+    let c = user_client(&user_id).await;
+    let pool = pg().await;
+    let user = Uuid::parse_str(&user_id).unwrap();
+    let id = quest_board(&c, &user_id).await["current"]["quest_id"]
+        .as_str()
+        .expect("quest_id")
+        .to_string();
+    sqlx::query("UPDATE quests SET quest_key = 'place_buy' WHERE user_id = $1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .expect("force quest");
+
+    // a EUR market for a new asset, straight into Postgres
+    let admin = client().await;
+    let symbol = create_ledger(&admin, 2).await;
+    let (_, body) = create_account(&user_id, &symbol).await;
+    let base_account = body["account_id"].as_str().expect("account_id").to_string();
+    wait_for_active(&c, &base_account).await;
+    let market: i32 = sqlx::query_scalar(
+        "INSERT INTO markets (symbol, base_ledger_id, quote_ledger_id, price_decimals, \
+         fee_account_id, min_base_quantity, min_quote_quantity, maker_fee_bps, taker_fee_bps) \
+         SELECT $1 || '-EUR', b.ledger_id, q.ledger_id, 2, f.account_id, 1, 1, 10, 30 \
+         FROM ledgers b, ledgers q \
+         JOIN accounts f ON f.account_ledger_id = q.ledger_id AND f.account_code_type = 2 \
+         WHERE b.symbol = $1 AND q.symbol = 'EUR' RETURNING market_id",
+    )
+    .bind(&symbol)
+    .fetch_one(&pool)
+    .await
+    .expect("insert market");
+    let order: Uuid = sqlx::query_scalar(
+        "INSERT INTO orders (order_id, idempotency_key, command_id, user_id, market_id, \
+         base_account_id, quote_account_id, side, order_type, time_in_force, base_quantity, \
+         limit_price, maker_fee_bps, taker_fee_bps, reserved_amount, submission) \
+         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), $1, $2, $3, $4, 1, 1, 1, \
+         100, 100, 10, 30, 100, 'accepted') RETURNING order_id",
+    )
+    .bind(user)
+    .bind(market)
+    .bind(Uuid::parse_str(&base_account).unwrap())
+    .bind(Uuid::parse_str(&eur_account).unwrap())
+    .fetch_one(&pool)
+    .await
+    .expect("insert order");
+
+    assert_eq!(
+        quest_board(&c, &user_id).await["current"]["completed"],
+        false
+    );
+    assert_eq!(status_of(claim_quest(&c, &user_id, &id)).await, 409);
+
+    // filled amounts are read in cents: 19.99 EUR is not 20
+    let filled = async |key: &str, cents: i32| {
+        sqlx::query("UPDATE quests SET quest_key = $2 WHERE user_id = $1")
+            .bind(user)
+            .bind(key)
+            .execute(&pool)
+            .await
+            .expect("force quest");
+        sqlx::query("UPDATE orders SET status = 3, filled_quote_quantity = $2 WHERE order_id = $1")
+            .bind(order)
+            .bind(cents)
+            .execute(&pool)
+            .await
+            .expect("engine answers");
+    };
+    filled("buy_20", 1999).await;
+    assert_eq!(status_of(claim_quest(&c, &user_id, &id)).await, 409);
+    filled("buy_20", 2000).await;
+    // claiming checks progress itself, without reading the board first
+    assert_eq!(status_of(claim_quest(&c, &user_id, &id)).await, 201);
+}

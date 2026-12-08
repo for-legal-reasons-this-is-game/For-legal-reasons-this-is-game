@@ -1,5 +1,6 @@
 .wallet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1.25rem; align-items: start; }
-.acct, .open { display: grid; gap: 0.8rem; }
+/* minmax(0, ...): a wide history scrolls inside the card and can’t stretch it */
+.acct, .open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 .acct header .chipface { width: 2.4rem; height: 2.4rem; align-self: center; }
 .acct header { display: flex; align-items: baseline; gap: 0.7rem; flex-wrap: wrap; }
 .acct h3 { font-family: var(--display); font-weight: 800; font-size: var(--step-1); letter-spacing: -0.03em; }
@@ -21,3 +22,5 @@
 .pile-bar { height: 0.7rem; border-radius: 3px; background: var(--board-hi); overflow: hidden; }
 .pile-bar i { display: block; height: 100%; background: var(--lime); }
 .pile-split span:last-child { text-align: right; color: var(--dim); }
+.tx td { padding-inline: 0; }
+.tx-when { display: block; font-size: 0.72rem; color: var(--dim); }

@@ -128,6 +128,14 @@ for a in ASSETS:
         must(api(ADMIN, "POST", "/ledgers", body), f"creating {a['symbol']}")
 
 
+# --- the daily reward, in EUR. A day an admin already set is left alone ---------------------------
+print("==> daily rewards")
+configured = {r["day"] for r in must(api(ADMIN, "GET", "/daily-rewards"), "listing daily rewards")}
+for day, amount in enumerate((5, 10, 15, 20, 25, 35, 50), start=1):
+    if day not in configured:
+        must(api(ADMIN, "PUT", f"/daily-rewards/{day}", {"asset": "EUR", "amount": str(amount)}),
+             f"setting the day {day} reward")
+
 def markets():
     return {m["symbol"]: m for m in must(api(ADMIN, "GET", "/markets"), "listing markets")}
 

@@ -52,7 +52,8 @@ pub fn trade_settlement(fill: &Fill, trade_id: TradeId, fee_account: Id) -> Trad
 /// totals of the order so the backend just overwrites what it had
 ///
 /// `trade_id` is only for `ExecType::Trade`. `command_id` is the command that placed
-/// the order. only GTC limit orders exist for now and the only cancel is the users own
+/// the order. only GTC limit orders exist for now. a cancel says the user asked for it, the
+/// engine overwrites that when it cancelled by itself
 pub fn execution_report(
     order: &RestingOrder,
     exec_type: ExecType,

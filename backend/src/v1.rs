@@ -423,6 +423,7 @@ fn transfer_kind(t: &tb::Transfer) -> &'static str {
         Ok(TransferCodeType::ProvisioningFromSource) => "deposit",
         Ok(TransferCodeType::Hold) => "hold",
         Ok(TransferCodeType::Refund) => "refund",
+        Ok(TransferCodeType::Reward) => "reward",
         Ok(TransferCodeType::CloseAccount) | Err(_) => "unknown",
     }
 }
@@ -454,7 +455,7 @@ pub struct OrderPayload {
 }
 
 /// Converts an amount in human units to the smallest unit of an asset with `decimals` decimals.
-fn to_units(amount: Decimal, decimals: u32) -> Result<u128, StatusCode> {
+pub(crate) fn to_units(amount: Decimal, decimals: u32) -> Result<u128, StatusCode> {
     if amount <= Decimal::ZERO {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -3150,6 +3151,9 @@ pub async fn fetch_market_ticker(
         r#"SELECT
                (SELECT price FROM trades WHERE market_id = $1
                 ORDER BY engine_time DESC, trade_id DESC LIMIT 1) AS last_price,
+               (SELECT price FROM trades
+                WHERE market_id = $1 AND engine_time < now() - interval '24 hours'
+                ORDER BY engine_time DESC, trade_id DESC LIMIT 1) AS previous_price,
                w.open, w.high, w.low, w.base_volume, w.quote_volume, w.trade_count
            FROM (
                SELECT (array_agg(price ORDER BY engine_time ASC, trade_id ASC))[1] AS open,

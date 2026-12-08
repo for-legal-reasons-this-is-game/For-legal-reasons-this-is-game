@@ -1,0 +1,53 @@
+/* Loud, but in the corner. Bottom left, away from the bet slip. Movement only, no flashing. */
+.nq {
+  position: fixed; left: 1.25rem; bottom: 1.25rem; z-index: 30; width: min(21rem, calc(100vw - 2.5rem));
+  display: grid; gap: 0.7rem; padding: 1.35rem 1.35rem 1.5rem; background: var(--board); color: var(--fg); border-radius: var(--r-md);
+  box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.65);
+  animation: nq-in 700ms cubic-bezier(0.2, 1.5, 0.4, 1) both, nq-shake 600ms 900ms 2 ease-in-out;
+}
+@keyframes nq-in { from { transform: translateX(-120%) rotate(-12deg); } }
+@keyframes nq-shake { 20% { transform: rotate(-3deg); } 45% { transform: rotate(2.5deg); } 70% { transform: rotate(-1.5deg); } }
+
+/* marquee bulbs round the card */
+.nq::before {
+  content: ""; position: absolute; inset: 0.3rem; pointer-events: none;
+  --bulb: radial-gradient(circle, var(--amber) 0 0.19rem, transparent 0.22rem);
+  background:
+    var(--bulb) 0 0 / 1.2rem 0.5rem repeat-x, var(--bulb) 0 100% / 1.2rem 0.5rem repeat-x,
+    var(--bulb) 0 0 / 0.5rem 1.2rem repeat-y, var(--bulb) 100% 0 / 0.5rem 1.2rem repeat-y;
+  animation: nq-chase 600ms linear infinite;
+}
+@keyframes nq-chase { to { background-position: 1.2rem 0, -1.2rem 100%, 0 -1.2rem, 100% 1.2rem; } }
+
+.nq-head { display: flex; align-items: center; gap: 0.7rem; }
+.nq-head h2 { flex: 1; font-family: var(--display); font-weight: 800; font-size: 1.55rem; letter-spacing: -0.03em; line-height: 1.1; color: var(--lime); }
+.nq-coin { width: 2.6rem; height: 2.6rem; flex: none; animation: nq-flip 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes nq-flip { 0%, 45% { transform: rotateY(0); } 100% { transform: rotateY(360deg); } }
+.nq-close { background: none; border: 0; padding: 0.3rem; color: var(--dim); display: grid; }
+.nq-close:hover { color: var(--fg); }
+.nq-close svg { width: 1rem; height: 1rem; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+
+.nq-task { font-weight: 700; font-size: 1.05rem; line-height: 1.35; }
+.nq-deal { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.nq-deal b { font-family: var(--mono); font-size: 1.6rem; color: var(--amber); display: inline-block; transform-origin: left center; animation: nq-throb 1.2s 1.4s ease-in-out 6; }
+.nq-deal > span { color: var(--dim); font-size: 0.85rem; }
+.nq-deal .num { font-family: var(--mono); color: var(--fg); font-weight: 700; }
+@keyframes nq-throb { 50% { transform: scale(1.12); } }
+.nq-go { justify-content: center; text-align: center; text-decoration: none; }
+.nq-fuse { position: absolute; left: 1rem; right: 1rem; bottom: 0.75rem; height: 3px; background: var(--lime); transform-origin: left; animation: nq-burn linear forwards; }
+@keyframes nq-burn { to { transform: scaleX(0); } }
+
+/* chips thrown out of the card as it lands */
+.nq-burst { position: absolute; left: 2rem; top: 1rem; pointer-events: none; }
+.nq-burst i { position: absolute; width: 1.6rem; opacity: 0; animation: nq-pop 1.2s cubic-bezier(0.2, 0.7, 0.4, 1) forwards; }
+.nq-burst svg { width: 100%; height: auto; display: block; }
+@keyframes nq-pop {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  60% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(300deg); }
+  100% { opacity: 0; transform: translate(calc(var(--x) * 1.3), calc(var(--y) + 4rem)) rotate(480deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nq, .nq::before, .nq-coin, .nq-deal b, .nq-fuse { animation: none; }
+  .nq-burst { display: none; }
+}

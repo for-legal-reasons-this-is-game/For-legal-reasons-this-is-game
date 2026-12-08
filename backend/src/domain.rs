@@ -244,6 +244,8 @@ pub enum TransferCodeType {
     Hold = 4,
     CloseAccount = 5,
     Refund = 6,
+    /// Daily rewards and quests.
+    Reward = 7,
 }
 
 impl TryFrom<i16> for TransferCodeType {
@@ -778,6 +780,8 @@ impl OrderBook {
 #[derive(Debug, sqlx::FromRow)]
 pub struct TickerStats {
     pub last_price: Option<Decimal>,
+    /// the latest trade from before the window
+    pub previous_price: Option<Decimal>,
     pub open: Option<Decimal>,
     pub high: Option<Decimal>,
     pub low: Option<Decimal>,
@@ -800,11 +804,12 @@ pub struct Ticker {
     pub high: Option<Decimal>,
     #[ts(type = "string | null")]
     pub low: Option<Decimal>,
-    /// `last_price - open`
+    /// `last_price` minus the last price from before the window, or minus `open` if the market
+    /// hadn't traded before it
     #[ts(type = "string | null")]
     pub change: Option<Decimal>,
 
-    /// `change / open * 100`
+    /// `change` as a percentage of the price it is measured from
     #[ts(type = "string | null")]
     pub change_percent: Option<Decimal>,
 
@@ -826,11 +831,17 @@ impl Ticker {
         let last_price = scale_option(t.last_price, market.price_decimals)?;
         let open = scale_option(t.open, market.price_decimals)?;
 
-        let (change, change_percent) = match (last_price, open) {
-            (Some(last), Some(open)) => {
-                let change = last - open;
+        // no trades in the window, no change to show
+        let from = match scale_option(t.previous_price, market.price_decimals)? {
+            Some(previous) if open.is_some() => Some(previous),
+            _ => open,
+        };
+
+        let (change, change_percent) = match (last_price, from) {
+            (Some(last), Some(from)) => {
+                let change = last - from;
                 let percent = change
-                    .checked_div(open)
+                    .checked_div(from)
                     .and_then(|r| r.checked_mul(Decimal::ONE_HUNDRED))
                     .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
                 (Some(change), Some(percent))
@@ -909,5 +920,65 @@ mod order_domain_tests {
         ] {
             assert_eq!(t as i32, proto::TriggerDirection::from(t) as i32);
         }
+    }
+}
+
+#[cfg(test)]
+mod ticker_tests {
+    use super::*;
+
+    /// The change of a market with 2 price decimals, from raw prices.
+    fn change(last: i64, open: Option<i64>, previous: Option<i64>) -> Option<String> {
+        let market = MarketRow {
+            market_id: 1,
+            symbol: "GOOGL-EUR".to_string(),
+            base_ledger_id: 1,
+            quote_ledger_id: 2,
+            status: MarketStatus::Trading,
+            price_decimals: 2,
+            min_base_quantity: Decimal::ONE,
+            min_quote_quantity: Decimal::ONE,
+            quantity_step: Decimal::ONE,
+            price_step: Decimal::ONE,
+            maker_fee_bps: 0,
+            taker_fee_bps: 0,
+        };
+        let ledger = Ledger {
+            ledger_id: 1,
+            symbol: "EUR".to_string(),
+            name: "Euro".to_string(),
+            decimals: 2,
+            enabled: true,
+        };
+        let stats = TickerStats {
+            last_price: Some(Decimal::from(last)),
+            previous_price: previous.map(Decimal::from),
+            open: open.map(Decimal::from),
+            high: open.map(Decimal::from),
+            low: open.map(Decimal::from),
+            base_volume: Decimal::ZERO,
+            quote_volume: Decimal::ZERO,
+            trade_count: i64::from(open.is_some()),
+        };
+        let ticker = Ticker::from_row(stats, &market, &ledger, &ledger).unwrap();
+        ticker.change.map(|c| c.to_string())
+    }
+
+    #[test]
+    fn change_is_against_the_last_price_before_the_window() {
+        assert_eq!(
+            change(200, Some(200), Some(26783)),
+            Some("-265.83".to_string())
+        );
+    }
+
+    #[test]
+    fn change_is_against_the_first_trade_when_there_was_none_before() {
+        assert_eq!(change(300, Some(200), None), Some("1.00".to_string()));
+    }
+
+    #[test]
+    fn no_trades_in_the_window_means_no_change() {
+        assert_eq!(change(200, None, Some(200)), None);
     }
 }

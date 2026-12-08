@@ -38,6 +38,8 @@ function CancelCell({ order, userId }: { order: Order; userId: string }) {
         },
     });
     if (!cancellable(order)) return null;
+    // the house sees everyone's orders, but only their owner can cancel them
+    if (order.user_id !== userId) return <span className="dim">Another player’s</span>;
     if (cancel.isError)
         return (
             <span className="down" role="alert">
