@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import "./Scoreboard.css";
+import { Panel } from "../ui/Panel";
 
 // The scoreboard of the newest 100 orders.
 export function Scoreboard({ userId }: { userId: string }) {
@@ -21,7 +22,7 @@ export function Scoreboard({ userId }: { userId: string }) {
         { label: "Refused", n: count((_, sub) => sub === "rejected"), tone: "down" },
     ];
     return (
-        <section className="panel board record" aria-label="Your record">
+        <Panel as="section" board className="record" aria-label="Your record">
             <h2>
                 Your record
                 <span>{q.data?.next_cursor ? "last 100 orders" : `${items.length} ${items.length === 1 ? "order" : "orders"}`}</span>
@@ -34,6 +35,6 @@ export function Scoreboard({ userId }: { userId: string }) {
                     </div>
                 ))}
             </dl>
-        </section>
+        </Panel>
     );
 }

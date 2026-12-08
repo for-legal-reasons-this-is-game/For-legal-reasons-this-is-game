@@ -1,16 +1,18 @@
+import { Button } from "../ui/Button";
+import { Panel } from "../ui/Panel";
+
 export function LoginCall({ what }: { what: string }) {
     return (
-        <div className="panel" style={{ maxWidth: 560 }}>
+        <Panel className="max-w-[560px]">
             <h2>Log in to see {what}</h2>
-            <p className="dim" style={{ margin: "0.6rem 0 1.25rem" }}>
+            <p className="dim mt-[0.6rem] mb-[1.25rem]">
                 It takes a few seconds. The tables are already running.
             </p>
-            <a
-                className="btn btn-go bulbs"
-                href="/api/v1/auth/login"
-                style={{ textDecoration: "none", display: "inline-block", margin: "10px" }}>
+            <Button className="m-[10px] inline-block no-underline"
+                variant="go" lights
+                href="/api/v1/auth/login">
                 Log in
-            </a>
-        </div>
+            </Button>
+        </Panel>
     );
 }

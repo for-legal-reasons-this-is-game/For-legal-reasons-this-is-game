@@ -1,3 +1,4 @@
+@layer components {
 .wallet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1.25rem; align-items: start; }
 /* minmax(0, ...): a wide history scrolls inside the card and can’t stretch it */
 .acct, .open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
@@ -24,3 +25,4 @@
 .pile-split span:last-child { text-align: right; color: var(--dim); }
 .tx td { padding-inline: 0; }
 .tx-when { display: block; font-size: 0.72rem; color: var(--dim); }
+}

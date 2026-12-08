@@ -1,3 +1,4 @@
+@layer components {
 /* The jackpot: everything at once, on purpose. Movement only, no flashing. */
 .quest-jackpot { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--board); color: var(--fg); }
 .quest-jackpot[open] { display: grid; place-items: center; animation: jp-in 450ms cubic-bezier(0.16, 1, 0.3, 1); }
@@ -66,4 +67,5 @@
   .jp-rain, .jp-cannons, .jp-lights { display: none; }
   .quest-jackpot[open], .quest-jackpot::before, .jp-band span, .jp-word span, .jp-sum, .jp-stamp { animation: none; }
   .jp-reel > span { animation: none; transform: translateY(calc(-11 * var(--chip))); }
+}
 }

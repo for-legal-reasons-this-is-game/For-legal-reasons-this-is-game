@@ -9,6 +9,8 @@ import { ChipFace } from "../components/Chips";
 import { ErrorNote } from "../components/Note";
 import { Party } from "../components/Party";
 import "./Rewards.css";
+import { Button } from "../ui/Button";
+import { Panel } from "../ui/Panel";
 
 type Won = { shout: string; sum: string; line: string };
 const QUEST_SECONDS = 300;
@@ -44,7 +46,7 @@ function Streak({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
     const left = secondsUntil(d.next_claim_at, now);
 
     return (
-        <section className="panel board streak" aria-labelledby="streak-h">
+        <Panel as="section" board className="streak" aria-labelledby="streak-h">
             <div className="streak-head">
                 <h2 id="streak-h">Daily reward</h2>
                 <p className="dim">Seven days, rising prizes. Miss one and you’re back to day 1. Funny how that works.</p>
@@ -79,9 +81,9 @@ function Streak({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
                 ) : (
                     <>
                         <span className="cta-wrap">
-                            <button className="btn btn-go bulbs" disabled={!d.claimable || claim.isPending} onClick={() => claim.mutate()}>
+                            <Button variant="go" lights disabled={!d.claimable || claim.isPending} onClick={() => claim.mutate()}>
                                 {claim.isPending ? "Collecting…" : `Collect ${amountOf(d.amount)} ${d.asset}`}
-                            </button>
+                            </Button>
                         </span>
                         <p className="dim">
                             Gone in <span className="num">{clock(left)}</span>.
@@ -90,7 +92,7 @@ function Streak({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
                 )}
                 {claim.isError && <ErrorNote error={claim.error} overrides={{ 409: "That can’t be collected right now. It may already be yours." }} />}
             </div>
-        </section>
+        </Panel>
     );
 }
 
@@ -106,9 +108,9 @@ function Collect({ me, quest, onWin }: { me: Me; quest: UserQuest; onWin: (w: Wo
     });
     return (
         <>
-            <button className="btn btn-go" disabled={claim.isPending} onClick={() => claim.mutate()}>
+            <Button variant="go" disabled={claim.isPending} onClick={() => claim.mutate()}>
                 {claim.isPending ? "Collecting…" : `Collect ${quest.reward_eur} EUR`}
-            </button>
+            </Button>
             {claim.isError && (
                 <ErrorNote error={claim.error} overrides={{ 409: "Couldn’t pay this. You need an open EUR account to be paid into." }} />
             )}
@@ -128,7 +130,7 @@ function Quests({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
 
     return (
         <div className="quests">
-            <section className="panel ticket quest" aria-labelledby="quest-h">
+            <Panel as="section" className="ticket quest" aria-labelledby="quest-h">
                 <div className="ticket-head">
                     <h2 id="quest-h">Your quest</h2>
                     <span>New one every 5 min</span>
@@ -156,19 +158,19 @@ function Quests({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
                         ) : current.completed ? (
                             <Collect key={current.quest_id} me={me} quest={current} onWin={onWin} />
                         ) : (
-                            <a className="btn btn-go" href={wallet ? "#/wallet" : "#/"}>
+                            <Button variant="go" href={wallet ? "#/wallet" : "#/"}>
                                 {wallet ? "Go to your wallet" : "Go to the tables"}
-                            </a>
+                            </Button>
                         )}
                         <p className="fine">
                             Only what you do before the timer ends counts. “Buy” and “sell” mean the order actually trades, so price it to fill.
                         </p>
                     </>
                 )}
-            </section>
+            </Panel>
 
             {waiting.length > 0 && (
-                <section className="panel unclaimed" aria-labelledby="unclaimed-h">
+                <Panel as="section" className="unclaimed" aria-labelledby="unclaimed-h">
                     <h2 id="unclaimed-h">Waiting for you</h2>
                     <ul>
                         {waiting.map((q) => (
@@ -178,7 +180,7 @@ function Quests({ me, onWin }: { me: Me; onWin: (w: Won) => void }) {
                             </li>
                         ))}
                     </ul>
-                </section>
+                </Panel>
             )}
         </div>
     );

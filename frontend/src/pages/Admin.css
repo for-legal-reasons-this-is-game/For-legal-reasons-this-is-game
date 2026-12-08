@@ -1,3 +1,4 @@
+@layer components {
 .adm-section { display: grid; gap: 1.25rem; }
 .adm-h { font-family: var(--display); font-weight: 800; font-size: var(--step-2); letter-spacing: -0.035em; }
 .adm-form { display: grid; gap: 0.9rem; }
@@ -22,3 +23,4 @@
 @media (max-width: 760px) { .funds { grid-template-columns: 1fr; } }
 .adm-players { max-height: 32rem; overflow: auto; display: grid; gap: 0.8rem; align-content: start; }
 .adm-players > .input { max-width: 22rem; }
+}

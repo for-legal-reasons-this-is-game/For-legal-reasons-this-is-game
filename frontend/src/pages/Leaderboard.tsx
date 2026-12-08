@@ -6,6 +6,8 @@ import { money } from "../lib/format";
 import { ChipStack } from "../components/Chips";
 import { ErrorNote } from "../components/Note";
 import "./Leaderboard.css";
+import { Button } from "../ui/Button";
+import { Panel, PanelHead } from "../ui/Panel";
 
 // the backend sends at most this many rows
 const TOP = 100;
@@ -65,7 +67,7 @@ function Headline({ entries }: { entries: LeaderboardEntry[] }) {
 function Stacks({ entries }: { entries: LeaderboardEntry[] }) {
     const richest = Number(entries[0].total_eur);
     return (
-        <ol className="panel board rl-stacks" aria-label="The three biggest fortunes, to scale">
+        <Panel as="ol" board className="rl-stacks" aria-label="The three biggest fortunes, to scale">
             {entries.slice(0, 3).map((e) => (
                 <li key={e.user_id} className={`rl-place-${e.rank}`}>
                     <ChipStack share={share(Number(e.total_eur), richest)} tone={e.rank === 1 ? "risk" : "cash"} />
@@ -74,7 +76,7 @@ function Stacks({ entries }: { entries: LeaderboardEntry[] }) {
                     <i>Number {e.rank}</i>
                 </li>
             ))}
-        </ol>
+        </Panel>
     );
 }
 
@@ -82,11 +84,11 @@ function Ladder({ entries, myId }: { entries: LeaderboardEntry[]; myId: string }
     const richest = Number(entries[0].total_eur);
     const last = entries.length;
     return (
-        <section className="panel board rl-ladder" aria-labelledby="rl-ladder-h">
-            <div className="panel-head">
+        <Panel as="section" board className="rl-ladder" aria-labelledby="rl-ladder-h">
+            <PanelHead>
                 <h2 id="rl-ladder-h">Where everyone belongs</h2>
                 <span className="dim">Bars are to scale. That’s the problem.</span>
-            </div>
+            </PanelHead>
             <div className="scroll">
                 <table className="table">
                     <thead>
@@ -129,7 +131,7 @@ function Ladder({ entries, myId }: { entries: LeaderboardEntry[]; myId: string }
                 </table>
             </div>
             <p className="fine">* With money the house gave them.</p>
-        </section>
+        </Panel>
     );
 }
 
@@ -140,7 +142,7 @@ function Station({ me, own, entries }: { me: Me; own: LeaderboardEntry | null; e
     const gap = (a: string, b: string) => money((Number(a) - Number(b) + 0.01).toFixed(2), 2);
 
     return (
-        <section className="panel ticket rl-station" aria-labelledby="rl-station-h">
+        <Panel as="section" className="ticket rl-station" aria-labelledby="rl-station-h">
             <header className="ticket-head">
                 <h2 id="rl-station-h">Your station in life</h2>
             </header>
@@ -170,16 +172,16 @@ function Station({ me, own, entries }: { me: Me; own: LeaderboardEntry | null; e
             )}
             {me.role !== "admin" && (
                 <div className="rl-act">
-                    <a className="btn btn-go bulbs" href="#/">
+                    <Button variant="go" lights href="#/">
                         Get richer
-                    </a>
-                    <a className="btn btn-ghost" href="#/rewards">
+                    </Button>
+                    <Button variant="ghost" href="#/rewards">
                         or accept charity
-                    </a>
+                    </Button>
                 </div>
             )}
             <p className="fine">Hard work, talent and being a good person are not included in this figure.</p>
-        </section>
+        </Panel>
     );
 }
 

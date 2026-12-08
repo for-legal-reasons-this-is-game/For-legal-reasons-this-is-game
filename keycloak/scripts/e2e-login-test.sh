@@ -59,6 +59,6 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -b "$backend_jar" -c "$backend_jar
 echo "    ${code} (expected 204)"
 [[ "$code" == "204" ]]
 
-code=$(curl -s -o /dev/null -w '%{http_code}' -b "$backend_jar" "${BACKEND_URL}/api/v1/auth/me")
-echo "==> GET /auth/me after logout: ${code} (expected 401)"
-[[ "$code" == "401" ]]
+me=$(curl -s -b "$backend_jar" "${BACKEND_URL}/api/v1/auth/me")
+echo "==> GET /auth/me after logout: ${me} (expected null)"
+[[ "$me" == "null" ]]

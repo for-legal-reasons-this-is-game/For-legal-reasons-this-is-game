@@ -1,3 +1,4 @@
+@layer components {
 .rewards-grid { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 1.25rem; }
 
 .streak { display: grid; gap: 1.75rem; padding: 1.75rem; }
@@ -40,4 +41,5 @@
 @media (prefers-reduced-motion: reduce) {
   .streak-days .today .chipface { animation: none; }
   .quest-bar i { transition: none; }
+}
 }

@@ -14,9 +14,12 @@ import { Tape } from "./components/Tape";
 import { Payout } from "./components/Payout";
 import { Rewards } from "./pages/Rewards";
 import { Leaderboard } from "./pages/Leaderboard";
+import { Privacy, Terms } from "./pages/Legal";
 import { RewardsLink } from "./components/RewardsLink";
 import { QuestParty } from "./components/QuestParty";
 import { NewQuest } from "./components/NewQuest";
+import { Button } from "./ui/Button";
+import { Panel } from "./ui/Panel";
 
 function Shell({ me, path, children }: { me: Me | null; path: string; children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -70,14 +73,14 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                                 Playing as <strong>{me.user_name}</strong>
                                 {me.role === "admin" ? " (the house)" : ""}
                             </span>
-                            <button className="btn btn-ghost" onClick={logout}>
+                            <Button variant="ghost" onClick={logout}>
                                 Log out
-                            </button>
+                            </Button>
                         </>
                     ) : (
-                        <a className="btn btn-go" href="/api/v1/auth/login" style={{ textDecoration: "none" }}>
+                        <Button className="no-underline" variant="go" href="/api/v1/auth/login">
                             Log in
-                        </a>
+                        </Button>
                     )}
                 </div>
             </header>
@@ -97,6 +100,10 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                     Orders can be cancelled until the moment they can’t.
                     Unrealized losses are not losses until you stop looking at them.
                 </p>
+                <nav className="mt-[1.2rem] flex gap-[1.5rem] text-[0.85rem] font-bold" aria-label="Legal">
+                    <a href="#/privacy">Privacy Policy</a>
+                    <a href="#/terms">Terms of Service</a>
+                </nav>
             </footer>
         </div>
     );
@@ -111,16 +118,18 @@ function Body({ me, path }: { me: Me | null; path: string }) {
     if (path === "/orders") return me ? <Orders me={me} /> : <LoginCall what="your orders" />;
     if (path === "/rewards") return me ? <Rewards me={me} /> : <LoginCall what="your rewards" />;
     if (path === "/leaderboard") return me ? <Leaderboard me={me} /> : <LoginCall what="the rich list" />;
+    if (path === "/privacy") return <Privacy />;
+    if (path === "/terms") return <Terms />;
     if (path === "/admin") {
         if (!me) return <LoginCall what="the admin desk" />;
         if (me.role !== "admin")
             return (
-                <div className="panel" style={{ maxWidth: 560 }}>
+                <Panel className="max-w-[560px]">
                     <h2>The house only</h2>
-                    <p className="dim" style={{ marginTop: "0.6rem" }}>
+                    <p className="dim mt-[0.6rem]">
                         Your account can’t open or change markets.
                     </p>
-                </div>
+                </Panel>
             );
         return <Admin />;
     }

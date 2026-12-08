@@ -184,7 +184,6 @@ fn order_body() -> serde_json::Value {
 fn protected_routes() -> Vec<(Method, String, Option<serde_json::Value>)> {
     let (u, a, o) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     vec![
-        (Method::GET, "/auth/me".into(), None),
         (Method::GET, "/users".into(), None),
         (Method::GET, "/leaderboard".into(), None),
         (Method::GET, format!("/users/{u}"), None),

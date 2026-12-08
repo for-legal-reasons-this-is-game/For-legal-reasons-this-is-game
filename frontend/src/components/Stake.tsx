@@ -5,6 +5,7 @@ import { money, trimDecimals } from "../lib/format";
 import type { Market } from "../types/Market";
 import type { Me } from "../types/Me";
 import { ChipStack } from "./Chips";
+import { Panel } from "../ui/Panel";
 
 // How much of the player is riding on this market: cash in hand against what is held in the asset,
 // valued at the latest price. Display only.
@@ -28,7 +29,7 @@ export function Stake({ market, me, lastPrice }: { market: Market; me: Me; lastP
     const total = riding + Number(cash);
     const share = total > 0 ? riding / total : 0;
     return (
-        <section className="panel board stake" aria-label="Your chips">
+        <Panel as="section" board className="stake" aria-label="Your chips">
             <h2>Your chips</h2>
             <div className="stake-stacks">
                 <figure>
@@ -51,6 +52,6 @@ export function Stake({ market, me, lastPrice }: { market: Market; me: Me; lastP
                     ? "Nothing riding yet. The house is patient."
                     : `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of your stack is riding on ${market.base_asset.symbol}. Brave. Or something.`}
             </p>
-        </section>
+        </Panel>
     );
 }

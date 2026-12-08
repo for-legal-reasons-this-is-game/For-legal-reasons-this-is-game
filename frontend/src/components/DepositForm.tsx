@@ -4,6 +4,10 @@ import { uuidv7 } from "uuidv7";
 import { api } from "../api";
 import type { WalletAccount } from "../lib/accounts";
 import { ErrorNote } from "./Note";
+import { Button } from "../ui/Button";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/Input";
+import { Message } from "../ui/Message";
 
 // House only: the backend refuses deposits from anyone else.
 export function DepositForm({ account }: { account: WalletAccount }) {
@@ -25,17 +29,13 @@ export function DepositForm({ account }: { account: WalletAccount }) {
                 e.preventDefault();
                 dep.mutate();
             }}>
-            <label className="field">
-                <span>Add funds</span>
-                <span className="input-wrap">
-                    <input className="input" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                    <span className="suffix">{account.symbol}</span>
-                </span>
-            </label>
-            <button className="btn btn-go" disabled={dep.isPending || amount.trim() === ""}>
+            <Field label="Add funds" suffix={account.symbol}>
+                <Input inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+            <Button variant="go" disabled={dep.isPending || amount.trim() === ""}>
                 {dep.isPending ? "Adding…" : "Add funds"}
-            </button>
-            {dep.isSuccess && <span className="msg msg-ok">Funds added.</span>}
+            </Button>
+            {dep.isSuccess && <Message tone="ok" as="span">Funds added.</Message>}
             {dep.isError && (
                 <ErrorNote
                     error={dep.error}

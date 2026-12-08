@@ -9,6 +9,13 @@ import { Pile } from "../components/Pile";
 import { DepositForm } from "../components/DepositForm";
 import { dateTimeOf, money, words } from "../lib/format";
 import "./Wallet.css";
+import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/Input";
+import { Message } from "../ui/Message";
+import { Panel } from "../ui/Panel";
+import { Select } from "../ui/Select";
 
 function Transfers({ accountId, decimals }: { accountId: string; decimals: number }) {
     // cursors of the pages loaded so far; every page stays on screen
@@ -47,9 +54,9 @@ function Transfers({ accountId, decimals }: { accountId: string; decimals: numbe
         </table>
         </div>
         {next && (
-            <button className="btn" style={{ marginTop: "0.6rem" }} disabled={pages[pages.length - 1].isPending} onClick={() => setCursors((c) => [...c, next])}>
+            <Button className="mt-[0.6rem]" disabled={pages[pages.length - 1].isPending} onClick={() => setCursors((c) => [...c, next])}>
                 Show older
-            </button>
+            </Button>
         )}
         </>
     );
@@ -66,31 +73,31 @@ function AccountSettings({ account }: { account: WalletAccount }) {
         <div className="acct-settings">
             {!asking ? (
                 <>
-                    <button className="btn btn-ghost" onClick={() => setAsking(true)}>
+                    <Button variant="ghost" onClick={() => setAsking(true)}>
                         Close account
-                    </button>
-                    <button className="btn btn-ghost" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+                    </Button>
+                    <Button variant="ghost" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
                         {reopen.isPending ? "Reopening…" : "Reopen account"}
-                    </button>
+                    </Button>
                 </>
             ) : (
                 <>
                     <span className="fine">Are you sure? Your next big win could be one trade away.</span>
-                    <button className="btn btn-go" onClick={() => setAsking(false)}>
+                    <Button variant="go" onClick={() => setAsking(false)}>
                         Keep it open
-                    </button>
-                    <button className="btn btn-ghost" disabled={close.isPending} onClick={() => close.mutate()}>
+                    </Button>
+                    <Button variant="ghost" disabled={close.isPending} onClick={() => close.mutate()}>
                         {close.isPending ? "Closing…" : "Close it anyway"}
-                    </button>
+                    </Button>
                 </>
             )}
-            {reopen.isSuccess && <span className="msg msg-ok">Account is open.</span>}
-            {close.isSuccess && <span className="msg msg-ok">Account closed.</span>}
+            {reopen.isSuccess && <Message tone="ok" as="span">Account is open.</Message>}
+            {close.isSuccess && <Message tone="ok" as="span">Account closed.</Message>}
             {close.error?.status === 409 ? (
-                <div className="msg msg-error" role="alert">
+                <Message tone="error" role="alert">
                     Cancel your open orders first. This account still has money held for them.{" "}
                     <a href="#/orders">See your orders</a>.
-                </div>
+                </Message>
             ) : (
                 err && <ErrorNote error={err} />
             )}
@@ -109,12 +116,12 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
     const balance = pos.data?.net_posted;
     const pending = pos.data ? Number(pos.data.credits_pending) - Number(pos.data.debits_pending) : 0;
     return (
-        <article className="panel acct">
+        <Panel as="article" className="acct">
             <header>
                 <ChipFace label={account.symbol?.slice(0, 1)} />
                 <h3>{account.symbol ?? "…"}</h3>
                 <span className="dim">{account.account_name}</span>
-                {account.account_status !== "active" && <span className="chip">{words(account.account_status)}</span>}
+                {account.account_status !== "active" && <Chip>{words(account.account_status)}</Chip>}
             </header>
             <p className="bal num">{pos.isError ? "–" : money(balance, Math.min(dec, 8))}</p>
             <p className="fine">
@@ -126,12 +133,12 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
             ) : (
                 <p className="fine">Deposits are made by the house.</p>
             )}
-            <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
                 {open ? "Hide history" : "Show history"}
-            </button>
+            </Button>
             {open && <Transfers accountId={account.account_id} decimals={dec} />}
             <AccountSettings account={account} />
-        </article>
+        </Panel>
     );
 }
 
@@ -151,33 +158,31 @@ function OpenAccount({ me, owned }: { me: Me; owned: string[] }) {
     });
     if (ledgers.isSuccess && free.length === 0) return null;
     return (
-        <form
-            className="panel open"
+        <Panel
+            as="form" className="open"
             onSubmit={(e) => {
                 e.preventDefault();
                 create.mutate();
             }}>
             <h2>Open an account</h2>
             <p className="dim">One account per asset. You need both sides of a market to trade it.</p>
-            <label className="field">
-                <span>Asset</span>
-                <select className="input" value={chosen} onChange={(e) => setSymbol(e.target.value)}>
+            <Field label="Asset">
+                <Select value={chosen} onChange={(e) => setSymbol(e.target.value)}>
                     {free.map((l) => (
                         <option key={l.symbol} value={l.symbol}>
                             {l.symbol} · {l.name}
                         </option>
                     ))}
-                </select>
-            </label>
-            <label className="field">
-                <span>Name (optional)</span>
-                <input className="input" value={name} placeholder={`${chosen} wallet`} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <button className="btn btn-go" disabled={!chosen || create.isPending}>
+                </Select>
+            </Field>
+            <Field label="Name (optional)">
+                <Input value={name} placeholder={`${chosen} wallet`} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Button variant="go" disabled={!chosen || create.isPending}>
                 {create.isPending ? "Opening…" : "Open account"}
-            </button>
+            </Button>
             {create.isError && <ErrorNote error={create.error} overrides={{ 409: "You already have an account for this asset." }} />}
-        </form>
+        </Panel>
     );
 }
 
@@ -190,11 +195,11 @@ export function Wallet({ me }: { me: Me }) {
             {error && <ErrorNote error={error} />}
             {isPending && <p className="dim">Counting your chips…</p>}
             {!isPending && !error && accounts.length === 0 && (
-                <div className="panel">
+                <Panel>
                     <Empty title="You’re one account away from the action">
                         Open an account for each asset you want to hold, then ask the house to fund it.
                     </Empty>
-                </div>
+                </Panel>
             )}
             {accounts.length > 0 && <Pile accounts={accounts} />}
             <div className="wallet-grid">

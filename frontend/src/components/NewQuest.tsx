@@ -3,6 +3,8 @@ import { clock, secondsUntil, useNow, useQuests } from "../lib/rewards";
 import type { UserQuest } from "../types/UserQuest";
 import { ChipFace } from "./Chips";
 import "./NewQuest.css";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 
 const SHOW_MS = 12_000;
 
@@ -30,9 +32,7 @@ function Alert({ quest, onClose }: { quest: UserQuest; onClose: () => void }) {
                 <ChipFace className="amber nq-coin" label="!" />
                 <h2>New quest!</h2>
                 <button className="nq-close" aria-label="Dismiss" onClick={onClose}>
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M3 3l10 10M13 3L3 13" />
-                    </svg>
+                    <Icon name="close" />
                 </button>
             </div>
             <p className="nq-task">{quest.title}</p>
@@ -42,9 +42,9 @@ function Alert({ quest, onClose }: { quest: UserQuest; onClose: () => void }) {
                     <span className="num">{clock(left)}</span> left
                 </span>
             </p>
-            <a className="btn btn-go nq-go" href={wallet ? "#/wallet" : "#/"} onClick={onClose}>
+            <Button variant="go" className="nq-go" href={wallet ? "#/wallet" : "#/"} onClick={onClose}>
                 {wallet ? "Go to your wallet" : "Go get it"}
-            </a>
+            </Button>
             <span className="nq-fuse" aria-hidden="true" style={{ animationDuration: `${SHOW_MS}ms` }} />
         </aside>
     );

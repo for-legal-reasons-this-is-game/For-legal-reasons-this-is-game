@@ -1,3 +1,4 @@
+@layer components {
 /* Loud, but in the corner. Bottom left, away from the bet slip. Movement only, no flashing. */
 .nq {
   position: fixed; left: 1.25rem; bottom: 1.25rem; z-index: 30; width: min(21rem, calc(100vw - 2.5rem));
@@ -50,4 +51,5 @@
 @media (prefers-reduced-motion: reduce) {
   .nq, .nq::before, .nq-coin, .nq-deal b, .nq-fuse { animation: none; }
   .nq-burst { display: none; }
+}
 }

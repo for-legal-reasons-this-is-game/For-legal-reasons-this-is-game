@@ -10,6 +10,13 @@ import { Empty, ErrorNote } from "../components/Note";
 import { PlayerFunds } from "../components/PlayerFunds";
 import { DailyPrizes } from "../components/DailyPrizes";
 import "./Admin.css";
+import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/Input";
+import { Message } from "../ui/Message";
+import { Panel } from "../ui/Panel";
+import { Select } from "../ui/Select";
 
 const STATUSES: { id: MarketStatus; label: string }[] = [
     { id: "trading", label: "Trading" },
@@ -32,8 +39,8 @@ function CreateLedger() {
     });
     const valid = symbol.trim() !== "" && name.trim() !== "" && Number.isInteger(Number(decimals)) && Number(decimals) >= 0;
     return (
-        <form
-            className="panel adm-form"
+        <Panel
+            as="form" className="adm-form"
             onSubmit={(e) => {
                 e.preventDefault();
                 create.mutate();
@@ -41,25 +48,22 @@ function CreateLedger() {
             <h2>Add an asset</h2>
             <p className="dim">An asset (ledger) is something that can be held and traded, like BTC or USD.</p>
             <div className="adm-row">
-                <label className="field">
-                    <span>Symbol</span>
-                    <input className="input" value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="BTC" />
-                </label>
-                <label className="field">
-                    <span>Name</span>
-                    <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Bitcoin" />
-                </label>
-                <label className="field">
-                    <span>Decimals</span>
-                    <input className="input" inputMode="numeric" value={decimals} onChange={(e) => setDecimals(e.target.value)} />
-                </label>
+                <Field label="Symbol">
+                    <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="BTC" />
+                </Field>
+                <Field label="Name">
+                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bitcoin" />
+                </Field>
+                <Field label="Decimals">
+                    <Input inputMode="numeric" value={decimals} onChange={(e) => setDecimals(e.target.value)} />
+                </Field>
             </div>
-            <button className="btn btn-go" disabled={!valid || create.isPending}>
+            <Button variant="go" disabled={!valid || create.isPending}>
                 {create.isPending ? "Adding…" : "Add asset"}
-            </button>
-            {create.isSuccess && <div className="msg msg-ok">Added {create.data.symbol}.</div>}
+            </Button>
+            {create.isSuccess && <Message tone="ok">Added {create.data.symbol}.</Message>}
             {create.isError && <ErrorNote error={create.error} overrides={{ 409: "An asset with that symbol already exists.", 400: "Check the symbol, name and decimals." }} />}
-        </form>
+        </Panel>
     );
 }
 
@@ -77,12 +81,12 @@ function LedgerRow({ ledger }: { ledger: Ledger }) {
             <td data-label="Name">{ledger.name}</td>
             <td data-label="Decimals" className="r">{ledger.decimals}</td>
             <td data-label="Status">
-                <span className={`chip ${ledger.enabled ? "up" : "down"}`}>{ledger.enabled ? "Enabled" : "Disabled"}</span>
+                <Chip tone={ledger.enabled ? "up" : "down"}>{ledger.enabled ? "Enabled" : "Disabled"}</Chip>
             </td>
             <td className="r wide">
-                <button className="btn" disabled={toggle.isPending} onClick={() => toggle.mutate()}>
+                <Button disabled={toggle.isPending} onClick={() => toggle.mutate()}>
                     {ledger.enabled ? "Disable" : "Enable"}
-                </button>
+                </Button>
                 {toggle.isError && <span className="down"> failed</span>}
             </td>
         </tr>
@@ -128,8 +132,8 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
         b !== "" && q !== "" && b !== q && minBase.trim() !== "" && minQuote.trim() !== "" && priceDecimals.trim() !== "" && Number.isInteger(Number(priceDecimals));
 
     return (
-        <form
-            className="panel adm-form"
+        <Panel
+            as="form" className="adm-form"
             onSubmit={(e) => {
                 e.preventDefault();
                 create.mutate();
@@ -139,53 +143,46 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
                 New markets start halted and switch to trading once the engine confirms them.
             </p>
             <div className="adm-row">
-                <label className="field">
-                    <span>Base asset (what is bought)</span>
-                    <select className="input" value={b} onChange={(e) => setBase(e.target.value)}>
+                <Field label="Base asset (what is bought)">
+                    <Select value={b} onChange={(e) => setBase(e.target.value)}>
                         {enabled.map((l) => (
                             <option key={l.symbol} value={l.symbol}>
                                 {l.symbol}
                             </option>
                         ))}
-                    </select>
-                </label>
-                <label className="field">
-                    <span>Quote asset (what it is priced in)</span>
-                    <select className="input" value={q} onChange={(e) => setQuote(e.target.value)}>
+                    </Select>
+                </Field>
+                <Field label="Quote asset (what it is priced in)">
+                    <Select value={q} onChange={(e) => setQuote(e.target.value)}>
                         {enabled.map((l) => (
                             <option key={l.symbol} value={l.symbol}>
                                 {l.symbol}
                             </option>
                         ))}
-                    </select>
-                </label>
-                <label className="field">
-                    <span>Price decimals</span>
-                    <input className="input" inputMode="numeric" value={priceDecimals} onChange={(e) => setPriceDecimals(e.target.value)} />
-                </label>
+                    </Select>
+                </Field>
+                <Field label="Price decimals">
+                    <Input inputMode="numeric" value={priceDecimals} onChange={(e) => setPriceDecimals(e.target.value)} />
+                </Field>
             </div>
             <div className="adm-row">
-                <label className="field">
-                    <span>Minimum size ({b || "base"})</span>
-                    <input className="input" inputMode="decimal" value={minBase} onChange={(e) => setMinBase(e.target.value)} placeholder="0.0001" />
-                </label>
-                <label className="field">
-                    <span>Minimum value ({q || "quote"})</span>
-                    <input className="input" inputMode="decimal" value={minQuote} onChange={(e) => setMinQuote(e.target.value)} placeholder="1" />
-                </label>
-                <label className="field">
-                    <span>Size step (optional)</span>
-                    <input className="input" inputMode="decimal" value={qStep} onChange={(e) => setQStep(e.target.value)} />
-                </label>
-                <label className="field">
-                    <span>Price step (optional)</span>
-                    <input className="input" inputMode="decimal" value={pStep} onChange={(e) => setPStep(e.target.value)} />
-                </label>
+                <Field label={<>Minimum size ({b || "base"})</>}>
+                    <Input inputMode="decimal" value={minBase} onChange={(e) => setMinBase(e.target.value)} placeholder="0.0001" />
+                </Field>
+                <Field label={<>Minimum value ({q || "quote"})</>}>
+                    <Input inputMode="decimal" value={minQuote} onChange={(e) => setMinQuote(e.target.value)} placeholder="1" />
+                </Field>
+                <Field label="Size step (optional)">
+                    <Input inputMode="decimal" value={qStep} onChange={(e) => setQStep(e.target.value)} />
+                </Field>
+                <Field label="Price step (optional)">
+                    <Input inputMode="decimal" value={pStep} onChange={(e) => setPStep(e.target.value)} />
+                </Field>
             </div>
-            <button className="btn btn-go" disabled={!valid || create.isPending}>
+            <Button variant="go" disabled={!valid || create.isPending}>
                 {create.isPending ? "Opening…" : `Open ${symbol || "market"}`}
-            </button>
-            {create.isSuccess && <div className="msg msg-ok">Opened {create.data.symbol}. It will start trading shortly.</div>}
+            </Button>
+            {create.isSuccess && <Message tone="ok">Opened {create.data.symbol}. It will start trading shortly.</Message>}
             {create.isError && (
                 <ErrorNote
                     error={create.error}
@@ -196,7 +193,7 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
                     }}
                 />
             )}
-        </form>
+        </Panel>
     );
 }
 
@@ -243,8 +240,8 @@ function MarketRow({ market }: { market: Market }) {
                     </a>
                 </td>
                 <td className="wide">
-                    <select
-                        className="input adm-select"
+                    <Select
+                        className="adm-select"
                         aria-label={`Status of ${market.symbol}`}
                         value={market.status}
                         disabled={patch.isPending}
@@ -254,12 +251,12 @@ function MarketRow({ market }: { market: Market }) {
                                 {s.label}
                             </option>
                         ))}
-                    </select>
+                    </Select>
                 </td>
                 <td className="r wide">
-                    <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+                    <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
                         {open ? "Close" : "Edit limits"}
-                    </button>
+                    </Button>
                 </td>
             </tr>
             {open && (
@@ -267,27 +264,23 @@ function MarketRow({ market }: { market: Market }) {
                     <td className="wide" colSpan={3}>
                         <form className="adm-form adm-edit" onSubmit={save}>
                             <div className="adm-row">
-                                <label className="field">
-                                    <span>Minimum size</span>
-                                    <input className="input" value={minBase} onChange={(e) => setMinBase(e.target.value)} />
-                                </label>
-                                <label className="field">
-                                    <span>Minimum value</span>
-                                    <input className="input" value={minQuote} onChange={(e) => setMinQuote(e.target.value)} />
-                                </label>
-                                <label className="field">
-                                    <span>Size step</span>
-                                    <input className="input" value={qStep} onChange={(e) => setQStep(e.target.value)} />
-                                </label>
-                                <label className="field">
-                                    <span>Price step</span>
-                                    <input className="input" value={pStep} onChange={(e) => setPStep(e.target.value)} />
-                                </label>
+                                <Field label="Minimum size">
+                                    <Input value={minBase} onChange={(e) => setMinBase(e.target.value)} />
+                                </Field>
+                                <Field label="Minimum value">
+                                    <Input value={minQuote} onChange={(e) => setMinQuote(e.target.value)} />
+                                </Field>
+                                <Field label="Size step">
+                                    <Input value={qStep} onChange={(e) => setQStep(e.target.value)} />
+                                </Field>
+                                <Field label="Price step">
+                                    <Input value={pStep} onChange={(e) => setPStep(e.target.value)} />
+                                </Field>
                             </div>
-                            <button className="btn btn-go" disabled={patch.isPending}>
+                            <Button variant="go" disabled={patch.isPending}>
                                 {patch.isPending ? "Saving…" : "Save changes"}
-                            </button>
-                            {patch.isSuccess && <span className="msg msg-ok">Saved.</span>}
+                            </Button>
+                            {patch.isSuccess && <Message tone="ok" as="span">Saved.</Message>}
                         </form>
                     </td>
                 </tr>
@@ -312,8 +305,8 @@ function Users() {
     if (q.data.length === 0) return <Empty title="No players yet">Players appear after their first login.</Empty>;
     const shown = q.data.filter((u) => u.user_name.toLowerCase().includes(find.trim().toLowerCase()));
     return (
-        <div className="panel scroll adm-players">
-            <input className="input" type="search" aria-label="Find a player" placeholder="Find a player by name" value={find} onChange={(e) => setFind(e.target.value)} />
+        <Panel className="scroll adm-players">
+            <Input type="search" aria-label="Find a player" placeholder="Find a player by name" value={find} onChange={(e) => setFind(e.target.value)} />
             {shown.length === 0 && <p className="dim">No player by that name.</p>}
             <table className="table rows">
                 <thead>
@@ -336,9 +329,9 @@ function Users() {
                                     </td>
                                     <td className="dim num wide">{u.user_id}</td>
                                     <td className="r wide">
-                                        <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpenId(open ? null : u.user_id)}>
+                                        <Button variant="ghost" aria-expanded={open} onClick={() => setOpenId(open ? null : u.user_id)}>
                                             {open ? "Close" : "Add funds"}
-                                        </button>
+                                        </Button>
                                     </td>
                                 </tr>
                                 {open && (
@@ -353,7 +346,7 @@ function Users() {
                     })}
                 </tbody>
             </table>
-        </div>
+        </Panel>
     );
 }
 
@@ -385,7 +378,7 @@ export function Admin() {
                 {markets.isError && <ErrorNote error={markets.error} />}
                 {markets.isSuccess && markets.data.length === 0 && <Empty title="No markets yet">Add two assets, then open the first market below.</Empty>}
                 {markets.data && markets.data.length > 0 && (
-                    <div className="panel scroll">
+                    <Panel className="scroll">
                         <table className="table rows">
                             <thead>
                                 <tr>
@@ -402,7 +395,7 @@ export function Admin() {
                                 ))}
                             </tbody>
                         </table>
-                    </div>
+                    </Panel>
                 )}
                 {ledgers.data && <CreateMarket ledgers={ledgers.data} />}
             </section>
@@ -413,7 +406,7 @@ export function Admin() {
                 </h2>
                 {ledgers.isError && <ErrorNote error={ledgers.error} />}
                 {ledgers.data && ledgers.data.length > 0 && (
-                    <div className="panel scroll">
+                    <Panel className="scroll">
                         <table className="table rows">
                             <thead>
                                 <tr>
@@ -432,7 +425,7 @@ export function Admin() {
                                 ))}
                             </tbody>
                         </table>
-                    </div>
+                    </Panel>
                 )}
                 <CreateLedger />
             </section>

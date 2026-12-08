@@ -1,3 +1,4 @@
+@layer components {
 /* every class here starts with rl- (rich list), so nothing collides with other pages */
 .rl-hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2rem; align-items: stretch; }
 .rl-say { align-self: center; display: grid; gap: 1.1rem; min-width: 0; }
@@ -56,3 +57,4 @@
 }
 @media (max-width: 760px) { .rl-ladder .rl-scale { display: none; } }
 @media (prefers-reduced-motion: reduce) { .rl-bar i { animation: none; } }
+}

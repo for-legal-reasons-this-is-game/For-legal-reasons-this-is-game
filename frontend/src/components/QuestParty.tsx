@@ -5,6 +5,8 @@ import { useQuests } from "../lib/rewards";
 import type { UserQuest } from "../types/UserQuest";
 import { ChipFace } from "./Chips";
 import "./QuestParty.css";
+import { Button } from "../ui/Button";
+import { Message } from "../ui/Message";
 
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const HEADLINE = ["Quest", "complete!"];
@@ -138,19 +140,19 @@ function Jackpot({ userId, quest, onClose }: { userId: string; quest: UserQuest;
                     ) : (
                         <>
                             <span className="cta-wrap">
-                                <button className="btn btn-go bulbs" autoFocus disabled={claim.isPending} onClick={() => claim.mutate()}>
+                                <Button variant="go" lights autoFocus disabled={claim.isPending} onClick={() => claim.mutate()}>
                                     {claim.isPending ? "Collecting…" : `Collect ${quest.reward_eur} EUR`}
-                                </button>
+                                </Button>
                             </span>
-                            <button className="btn btn-ghost" onClick={onClose}>
+                            <Button variant="ghost" onClick={onClose}>
                                 Later
-                            </button>
+                            </Button>
                         </>
                     )}
                     {claim.isError && (
-                        <p className="msg msg-error" role="alert">
+                        <Message tone="error" as="p" role="alert">
                             {errorMessage(claim.error, { 409: "Couldn’t pay this. You need an open EUR account to be paid into." })}
-                        </p>
+                        </Message>
                     )}
                 </div>
                 <p className="fine">*You did a small thing and we made it enormous. That is the product.</p>

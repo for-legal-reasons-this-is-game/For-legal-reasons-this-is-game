@@ -130,11 +130,17 @@ async fn logout(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /auth/me`: returns the logged-in user, or 401 if nobody is logged in.
-async fn me(user: AuthUser) -> Json<Me> {
-    Json(Me {
-        user_id: user.user_id,
-        user_name: user.user_name,
-        role: user.role,
-    })
+/// `GET /auth/me`: returns the logged-in user, or `null` if nobody is logged in. "Nobody" is an
+/// answer to this question, not an error: a 401 would show up in every visitor's browser console.
+/// Other failures (the session store or Keycloak being down) keep their error status.
+async fn me(user: Result<AuthUser, StatusCode>) -> Result<Json<Option<Me>>, StatusCode> {
+    match user {
+        Ok(user) => Ok(Json(Some(Me {
+            user_id: user.user_id,
+            user_name: user.user_name,
+            role: user.role,
+        }))),
+        Err(StatusCode::UNAUTHORIZED) => Ok(Json(None)),
+        Err(other) => Err(other),
+    }
 }

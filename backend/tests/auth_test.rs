@@ -374,6 +374,13 @@ async fn refresh_with_keycloak_down_is_503_and_keeps_session() {
 
 // --- /auth/login, /auth/callback, /auth/logout, /auth/me --------------------------------
 
+/// `/auth/me` for a caller who is not logged in: a normal answer saying nobody.
+async fn assert_nobody(me: reqwest::Response) {
+    assert_eq!(me.status(), 200);
+    let body: serde_json::Value = me.json().await.unwrap();
+    assert!(body.is_null(), "expected nobody, got {body}");
+}
+
 /// A client that does not follow redirects, so tests can read the `Location` header.
 fn no_redirects() -> reqwest::Client {
     reqwest::Client::builder()
@@ -497,7 +504,7 @@ async fn callback_with_wrong_state_is_400_and_creates_no_session() {
         .send()
         .await
         .unwrap();
-    assert_eq!(me.status(), 401);
+    assert_nobody(me).await;
 }
 
 #[tokio::test]
@@ -542,14 +549,14 @@ async fn callback_error_from_keycloak_goes_back_to_frontend_without_session() {
         .send()
         .await
         .unwrap();
-    assert_eq!(me.status(), 401);
+    assert_nobody(me).await;
 }
 
 #[tokio::test]
-async fn me_without_session_is_401() {
+async fn me_without_session_is_null() {
     let (url, _) = start_app(NO_KEYCLOAK).await;
     let res = reqwest::get(format!("{url}/auth/me")).await.unwrap();
-    assert_eq!(res.status(), 401);
+    assert_nobody(res).await;
 }
 
 #[tokio::test]
@@ -605,7 +612,7 @@ async fn logout_ends_the_keycloak_session_and_clears_ours() {
         .send()
         .await
         .unwrap();
-    assert_eq!(me.status(), 401);
+    assert_nobody(me).await;
 }
 
 #[tokio::test]
@@ -627,7 +634,7 @@ async fn logout_with_keycloak_down_still_clears_session() {
         .send()
         .await
         .unwrap();
-    assert_eq!(me.status(), 401);
+    assert_nobody(me).await;
 }
 
 #[tokio::test]
@@ -828,7 +835,7 @@ async fn refresh_with_keycloak_server_error_is_503_and_keeps_session() {
 #[tokio::test]
 async fn refresh_with_invalid_grant_still_ends_the_session() {
     let (status, kept) = refresh_while_keycloak_fails(|k| k.refuse_tokens(400)).await;
-    assert_eq!(status, 401);
+    assert_eq!(status, 200, "/auth/me then answers that nobody is logged in");
     assert!(!kept);
 }
 

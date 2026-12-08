@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { WalletAccount } from "../lib/accounts";
 import { money } from "../lib/format";
 import { Reels } from "./Reels";
+import { Panel } from "../ui/Panel";
 
 // Everything the player holds, priced at the latest trades in whichever currency the most markets
 // are quoted in. Display only: assets with no market in that currency are listed, not guessed.
@@ -40,7 +41,7 @@ export function Pile({ accounts }: { accounts: WalletAccount[] }) {
     const total = counted.reduce((sum, r) => sum + r.value, 0);
     const unpriced = rows.filter((r) => !Number.isFinite(r.value) && r.held !== 0).map((r) => r.symbol);
     return (
-        <section className="panel board pile" aria-label="Your pile">
+        <Panel as="section" board className="pile" aria-label="Your pile">
             <div>
                 <h2>If you could cash out. You can’t.</h2>
                 <Reels value={money(total.toFixed(2), 2)} />
@@ -60,6 +61,6 @@ export function Pile({ accounts }: { accounts: WalletAccount[] }) {
                         </li>
                     ))}
             </ul>
-        </section>
+        </Panel>
     );
 }

@@ -1,3 +1,4 @@
+@layer components {
 .home { display: grid; gap: 3.5rem; grid-template-columns: minmax(0, 1fr); }
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; padding-block: 1rem; }
 .hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.1rem, 4.6vw, 4.2rem); line-height: 1.14; letter-spacing: -0.04em; max-width: 12ch; text-wrap: balance; }
@@ -48,3 +49,4 @@
 .range i { position: absolute; top: 50%; width: 0.7rem; height: 0.7rem; translate: -50% -50%; border-radius: 50%; background: var(--led-text); box-shadow: 0 0 0 3px var(--board); }
 .empty-range { background: var(--board-line); }
 @media (max-width: 760px) { .range-c { display: none !important; } }
+}

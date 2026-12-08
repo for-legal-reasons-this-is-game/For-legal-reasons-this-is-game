@@ -5,6 +5,8 @@ import type { Order } from "../types/Order";
 import { dateTimeOf, shortId, timeOf, words } from "../lib/format";
 import { ErrorNote } from "./Note";
 import { go, marketPath } from "../lib/router";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 
 function statusOf(o: Order): { label: string; tone: "up" | "down" | "" } {
     if (o.submission === "rejected") return { label: "Rejected", tone: "down" };
@@ -49,19 +51,19 @@ function CancelCell({ order, userId }: { order: Order; userId: string }) {
     if (cancel.isSuccess) return <span className="dim">Cancelling…</span>;
     if (!asking)
         return (
-            <button className="btn btn-ghost" style={{ fontSize: "0.8rem" }} onClick={() => setAsking(true)}>
+            <Button className="text-[0.8rem]" variant="ghost" onClick={() => setAsking(true)}>
                 Cancel
-            </button>
+            </Button>
         );
     return (
-        <span style={{ display: "inline-flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+        <span className="inline-flex flex-wrap items-center gap-[0.5rem]">
             <span className="fine">The price may move without you.</span>
-            <button className="btn btn-go" style={{ padding: "0.25rem 0.8rem" }} onClick={() => setAsking(false)}>
+            <Button className="px-[0.8rem] py-[0.25rem]" variant="go" onClick={() => setAsking(false)}>
                 Keep it
-            </button>
-            <button className="btn btn-ghost" style={{ fontSize: "0.8rem" }} disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+            </Button>
+            <Button className="text-[0.8rem]" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
                 {cancel.isPending ? "Cancelling…" : "Cancel anyway"}
-            </button>
+            </Button>
         </span>
     );
 }
@@ -124,17 +126,14 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
                             <Fragment key={o.order_id}>
                             <tr title={`Order ${shortId(o.order_id)}`}>
                                 <td className="dim wide">
-                                    <button
-                                        className="btn btn-ghost"
-                                        style={{ padding: 0, fontSize: "inherit", textDecoration: "none" }}
+                                    <Button className="p-0 text-[length:inherit] no-underline"
+                                        variant="ghost"
                                         aria-expanded={expanded === o.order_id}
                                         aria-label="Show fills"
                                         onClick={() => setExpanded(expanded === o.order_id ? null : o.order_id)}>
-                                        <svg className="chevron" viewBox="0 0 10 10" aria-hidden="true">
-                                            <path d={expanded === o.order_id ? "M1.5 3.5 5 7l3.5-3.5" : "M3.5 1.5 7 5 3.5 8.5"} />
-                                        </svg>
+                                        <Icon className="chevron" name={expanded === o.order_id ? "chevron-down" : "chevron-right"} />
                                         {dateTimeOf(o.created_at)}
-                                    </button>
+                                    </Button>
                                 </td>
                                 {showMarket && (
                                     <td data-label="Market">

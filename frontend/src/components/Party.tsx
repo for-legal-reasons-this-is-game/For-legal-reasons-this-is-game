@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { ChipFace } from "./Chips";
 import "./Payout.css";
+import { Button } from "../ui/Button";
 
 const SHOW_MS = 5000;
 
@@ -39,9 +40,9 @@ export function Party({ shout, sum, onClose, children }: { shout: string; sum: s
                 <p className="payout-shout">{shout}</p>
                 <p className="payout-sum">{sum}</p>
                 {children}
-                <button className="btn btn-go" onClick={onClose}>
+                <Button variant="go" onClick={onClose}>
                     Keep playing
-                </button>
+                </Button>
             </div>
         </div>
     );

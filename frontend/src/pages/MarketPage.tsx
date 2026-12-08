@@ -13,6 +13,9 @@ import { Empty, ErrorNote } from "../components/Note";
 import { useLiveTrades } from "../lib/liveTrades";
 import { direction, money, percent, timeOf, trimDecimals } from "../lib/format";
 import "./MarketPage.css";
+import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { Panel, PanelHead } from "../ui/Panel";
 
 export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
     const market = useQuery({ queryKey: ["markets", symbol], queryFn: () => api.markets.get(symbol) });
@@ -57,7 +60,7 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                 </div>
                 <div className="mp-price">
                     {last ? <Reels value={money(last, dec)} /> : <span className="dim">No trades yet</span>}
-                    <span className={`chip ${direction(t?.change_percent)}`}>{percent(t?.change_percent)} today</span>
+                    <Chip tone={direction(t?.change_percent)}>{percent(t?.change_percent)} today</Chip>
                 </div>
                 <dl className="mp-stats">
                     <div>
@@ -82,12 +85,12 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
             </header>
 
             <div className="mp-grid">
-                <section className="panel board mp-chart" aria-label="Price chart">
+                <Panel as="section" board className="mp-chart" aria-label="Price chart">
                     <Chart ticks={ticks} priceDecimals={dec} />
                     <p className="fine">
                         {live.connected ? "Live." : "Reconnecting to the table…"} Candles are built from the latest trades.
                     </p>
-                </section>
+                </Panel>
 
                 <aside className="mp-side">
                     {me ? (
@@ -96,33 +99,33 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                             <Stake market={m} me={me} lastPrice={last} />
                         </>
                     ) : (
-                        <div className="panel">
-                            <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "var(--step-1)", letterSpacing: "-0.03em" }}>
+                        <Panel>
+                            <h2 className="font-display text-[length:var(--step-1)] font-extrabold tracking-[-0.03em]">
                                 Everyone else is already in
                             </h2>
-                            <p className="dim" style={{ margin: "0.6rem 0 1.2rem" }}>
+                            <p className="dim mt-[0.6rem] mb-[1.2rem]">
                                 Log in to place an order on {m.symbol}.
                             </p>
-                            <div style={{ padding: 10 }}>
-                                <a className="btn btn-go bulbs" style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "1rem" }} href="/api/v1/auth/login">
+                            <div className="p-[10px]">
+                                <Button className="block p-[1rem] text-center no-underline" variant="go" lights href="/api/v1/auth/login">
                                     Log in to trade
-                                </a>
+                                </Button>
                             </div>
-                        </div>
+                        </Panel>
                     )}
                 </aside>
 
-                <section className="panel board mp-book" aria-label="Order book">
-                    <div className="panel-head">
+                <Panel as="section" board className="mp-book" aria-label="Order book">
+                    <PanelHead>
                         <h2>Order book</h2>
-                    </div>
+                    </PanelHead>
                     <OrderBook market={m} />
-                </section>
+                </Panel>
 
-                <section className="panel board mp-trades" aria-label="Recent trades">
-                    <div className="panel-head">
+                <Panel as="section" board className="mp-trades" aria-label="Recent trades">
+                    <PanelHead>
                         <h2>Latest trades</h2>
-                    </div>
+                    </PanelHead>
                     {live.error && <ErrorNote error={live.error} />}
                     {!live.isPending && live.trades.length === 0 && <Empty title="No trades yet">The first order to match starts the chart.</Empty>}
                     {live.trades.length > 0 && (
@@ -147,13 +150,13 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                             </table>
                         </div>
                     )}
-                </section>
+                </Panel>
 
                 {me?.role === "admin" && (
-                    <section className="panel mp-open" aria-label="All open orders">
-                        <div className="panel-head">
+                    <Panel as="section" className="mp-open" aria-label="All open orders">
+                        <PanelHead>
                             <h2>All open orders (house view)</h2>
-                        </div>
+                        </PanelHead>
                         {houseOrders.isError && <ErrorNote error={houseOrders.error} />}
                         {houseOrders.isSuccess && houseOrders.data.items.length === 0 && (
                             <Empty title="The book is empty">No one has an open order on this market.</Empty>
@@ -162,14 +165,14 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                             <OrdersTable orders={houseOrders.data.items} userId={me.user_id} showMarket={false} />
                         )}
                         {houseOrders.data?.next_cursor && <p className="fine">Showing the newest 100.</p>}
-                    </section>
+                    </Panel>
                 )}
 
                 {me && (
-                    <section className="panel mp-open" aria-label="Your open orders">
-                        <div className="panel-head">
+                    <Panel as="section" className="mp-open" aria-label="Your open orders">
+                        <PanelHead>
                             <h2>Your open orders</h2>
-                        </div>
+                        </PanelHead>
                         {myOrders.isError && <ErrorNote error={myOrders.error} />}
                         {myOrders.isSuccess && myOrders.data.items.length === 0 && (
                             <Empty title="No open orders">Nothing waiting on this market.</Empty>
@@ -177,16 +180,16 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                         {myOrders.isSuccess && myOrders.data.items.length > 0 && (
                             <OrdersTable orders={myOrders.data.items} userId={me.user_id} showMarket={false} />
                         )}
-                    </section>
+                    </Panel>
                 )}
 
                 {me && (
-                    <section className="panel mp-open" aria-label="Your trades">
-                        <div className="panel-head">
+                    <Panel as="section" className="mp-open" aria-label="Your trades">
+                        <PanelHead>
                             <h2>Your trades</h2>
-                        </div>
+                        </PanelHead>
                         <MyTrades userId={me.user_id} market={m.symbol} />
-                    </section>
+                    </Panel>
                 )}
             </div>
         </div>
