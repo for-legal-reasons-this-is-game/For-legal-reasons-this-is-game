@@ -15,6 +15,7 @@ import { Payout } from "./components/Payout";
 import { Rewards } from "./pages/Rewards";
 import { RewardsLink } from "./components/RewardsLink";
 import { QuestParty } from "./components/QuestParty";
+import { NewQuest } from "./components/NewQuest";
 
 function Shell({ me, path, children }: { me: Me | null; path: string; children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -85,6 +86,7 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
             <main>{children}</main>
             {me && <Payout key={me.user_id} userId={me.user_id} />}
             {me && <QuestParty key={`quest-${me.user_id}`} userId={me.user_id} />}
+            {me && <NewQuest key={`new-quest-${me.user_id}`} userId={me.user_id} quiet={path === "/rewards"} />}
             <footer className="footer">
                 <p className="fine">
                     * Everything on this site is a game. Balances, prices and trades are simulated by
