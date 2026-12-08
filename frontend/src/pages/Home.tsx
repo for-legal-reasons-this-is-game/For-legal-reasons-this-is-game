@@ -7,6 +7,18 @@ import { direction, money, percent } from "../lib/format";
 import { go, marketPath } from "../lib/router";
 import "./Home.css";
 
+// Where the latest price sits between today's low and high.
+function Range({ low, high, last }: { low?: string | null; high?: string | null; last?: string | null }) {
+    const [l, h, p] = [Number(low), Number(high), Number(last)];
+    if (!low || !high || !last || h <= l) return <span className="range empty-range" aria-hidden="true" />;
+    const at = Math.min(100, Math.max(0, ((p - l) / (h - l)) * 100));
+    return (
+        <span className="range" role="img" aria-label={`${Math.round(at)}% of the way from the low to the high`}>
+            <i style={{ left: `${at}%` }} />
+        </span>
+    );
+}
+
 export function Home({ me }: { me: Me | null }) {
     const markets = useQuery({ queryKey: ["markets"], queryFn: api.markets.list, refetchInterval: 30_000 });
     const list = markets.data ?? [];
@@ -25,6 +37,13 @@ export function Home({ me }: { me: Me | null }) {
     });
     const fm = list[featured];
     const ft = tickers[featured]?.data;
+
+    // The biggest movers either way, featured one aside.
+    const hot = list
+        .map((m, i) => ({ m, t: tickers[i]?.data }))
+        .filter(({ m, t }) => m !== fm && direction(t?.change_percent) !== "flat")
+        .sort((a, b) => Math.abs(Number(b.t?.change_percent)) - Math.abs(Number(a.t?.change_percent)))
+        .slice(0, 4);
 
     return (
         <div className="home">
@@ -54,6 +73,7 @@ export function Home({ me }: { me: Me | null }) {
                 </div>
 
                 {fm && (
+                    <div className="hero-board">
                     <button className="marquee board" onClick={() => go(marketPath(fm.symbol))} aria-label={`Open ${fm.symbol}`}>
                         <span className="marquee-name">
                             {fm.symbol} {direction(ft?.change_percent) === "flat" ? "is waiting for you" : "is moving right now"}
@@ -70,6 +90,20 @@ export function Home({ me }: { me: Me | null }) {
                             <span className="dim num">{ft?.trade_count ?? 0} trades in the last 24h</span>
                         </span>
                     </button>
+                    {hot.length > 0 && (
+                        <ul className="hot" aria-label="Hot tables">
+                            {hot.map(({ m, t }) => (
+                                <li key={m.symbol}>
+                                    <a className="board" href={`#${marketPath(m.symbol)}`}>
+                                        <span className="hot-sym">{m.symbol}</span>
+                                        <span className={`hot-chg ${direction(t?.change_percent)}`}>{percent(t?.change_percent)}</span>
+                                        <span className="hot-px">{money(t?.last_price, m.price_decimals)}</span>
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    </div>
                 )}
             </section>
 
@@ -86,14 +120,15 @@ export function Home({ me }: { me: Me | null }) {
                 )}
                 {list.length > 0 && (
                     <div className="panel board scroll" style={{ padding: "0.5rem 0.9rem" }}>
-                        <table className="table rows">
+                        <table className="table rows book-board">
                             <thead>
                                 <tr>
                                     <th>Market</th>
                                     <th className="r">Last price</th>
                                     <th className="r">24h change</th>
-                                    <th className="r">24h high</th>
                                     <th className="r">24h low</th>
+                                    <th className="range-h">Where it sits today</th>
+                                    <th>24h high</th>
                                     <th className="r">24h volume</th>
                                     <th>Status</th>
                                 </tr>
@@ -107,11 +142,17 @@ export function Home({ me }: { me: Me | null }) {
                                                 <a href={`#${marketPath(m.symbol)}`} className="mk-link" onClick={(e) => e.stopPropagation()}>
                                                     {m.symbol}
                                                 </a>
+                                                <span className="mk-name">{m.base_asset.name}</span>
                                             </td>
                                             <td data-label="Last price" className="r">{money(t?.last_price, m.price_decimals)}</td>
-                                            <td data-label="24h change" className={`r ${direction(t?.change_percent)}`}>{percent(t?.change_percent)}</td>
-                                            <td data-label="24h high" className="r">{money(t?.high, m.price_decimals)}</td>
-                                            <td data-label="24h low" className="r">{money(t?.low, m.price_decimals)}</td>
+                                            <td data-label="24h change" className="r">
+                                                <span className={`odds ${direction(t?.change_percent)}`}>{percent(t?.change_percent)}</span>
+                                            </td>
+                                            <td data-label="24h low" className="r dim">{money(t?.low, m.price_decimals)}</td>
+                                            <td className="range-c">
+                                                <Range low={t?.low} high={t?.high} last={t?.last_price} />
+                                            </td>
+                                            <td data-label="24h high" className="dim">{money(t?.high, m.price_decimals)}</td>
                                             <td data-label="24h volume" className="r wide">
                                                 {t ? `${money(t.quote_volume, 2)} ${m.quote_asset.symbol}` : "–"}
                                             </td>

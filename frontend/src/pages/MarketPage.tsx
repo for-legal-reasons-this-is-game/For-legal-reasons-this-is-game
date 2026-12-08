@@ -5,6 +5,7 @@ import type { Me } from "../types/Me";
 import { Chart } from "../components/Chart";
 import { Reels } from "../components/Reels";
 import { Ticket } from "../components/Ticket";
+import { Stake } from "../components/Stake";
 import { OrdersTable } from "../components/OrdersTable";
 import { OrderBook } from "../components/OrderBook";
 import { MyTrades } from "../components/MyTrades";
@@ -90,7 +91,10 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
 
                 <aside className="mp-side">
                     {me ? (
-                        <Ticket market={m} me={me} lastPrice={last} />
+                        <>
+                            <Ticket market={m} me={me} lastPrice={last} />
+                            <Stake market={m} me={me} lastPrice={last} />
+                        </>
                     ) : (
                         <div className="panel">
                             <h2 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "var(--step-1)", letterSpacing: "-0.03em" }}>

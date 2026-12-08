@@ -56,12 +56,15 @@
   --step-3: 2.6rem;
   --step-4: clamp(2.6rem, 6vw, 4.8rem);
 
+  --gutter: clamp(1rem, 2.5vw, 3rem);
   --r-sm: 4px;
   --r-md: 10px;
   --r-pill: 999px;
 
   color-scheme: light;
   font: 400 var(--step-0) / 1.5 var(--body);
+  /* everything is sized in rem, so the whole page grows with the window: 17px at 1440, 20px at 1920 */
+  font-size: clamp(16px, 8px + 0.625vw, 24px);
   color: var(--fg);
   background: var(--paper);
   -webkit-font-smoothing: antialiased;
@@ -134,7 +137,7 @@ input, select { caret-color: var(--fg); accent-color: var(--ink); }
 .legalstrip {
   background: var(--amber); color: var(--ink);
   font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
-  padding: 0.3rem clamp(1rem, 3vw, 2.5rem);
+  padding: 0.3rem var(--gutter);
   display: flex; gap: 0.6rem; align-items: center;
 }
 .legalstrip::before {
@@ -144,7 +147,7 @@ input, select { caret-color: var(--fg); accent-color: var(--ink); }
 
 .topbar {
   display: flex; align-items: center; gap: 2rem;
-  padding: 0.8rem clamp(1rem, 3vw, 2.5rem);
+  padding: 0.8rem var(--gutter);
   background: var(--paper);
   border-bottom: 2px solid var(--ink);
   position: relative;
@@ -188,8 +191,8 @@ input, select { caret-color: var(--fg); accent-color: var(--ink); }
 .tape .chg.flat::before { display: none; }
 @keyframes tape { to { transform: translateX(-50%); } }
 
-main { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: clamp(1rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2.5rem) 4rem; min-width: 0; }
-.footer { background: var(--paper-lo); border-top: 2px solid var(--ink); padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 2.5rem; }
+main { flex: 1; width: 100%; max-width: 100rem; margin: 0 auto; padding: 1.75rem var(--gutter) 3rem; min-width: 0; }
+.footer { background: var(--paper-lo); border-top: 2px solid var(--ink); padding: 1.5rem var(--gutter) 2.5rem; }
 .footer p { max-width: 88ch; color: var(--ink-dim); }
 .footer p + p { margin-top: 0.6rem; }
 
@@ -342,3 +345,33 @@ h1.sec-title { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
   margin: -1.25rem -1.25rem 0; padding: 1.2rem 1.25rem 0.9rem; border-bottom: 2px dashed var(--ink);
   background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27120%27%20height%3D%2756%27%20fill%3D%27none%27%20stroke%3D%27%2308220f%27%20stroke-opacity%3D%27.17%27%20stroke-width%3D%27.7%27%3E%3Cpolyline%20points%3D%270%2C28.0%204%2C32.6%208%2C36.9%2012%2C40.9%2016%2C44.3%2020%2C47.1%2024%2C48.9%2028%2C49.9%2032%2C49.9%2036%2C48.9%2040%2C47.1%2044%2C44.3%2048%2C40.9%2052%2C36.9%2056%2C32.6%2060%2C28.0%2064%2C23.4%2068%2C19.1%2072%2C15.1%2076%2C11.7%2080%2C8.9%2084%2C7.1%2088%2C6.1%2092%2C6.1%2096%2C7.1%20100%2C8.9%20104%2C11.7%20108%2C15.1%20112%2C19.1%20116%2C23.4%20120%2C28.0%27/%3E%3Cpolyline%20points%3D%270%2C37.0%204%2C40.6%208%2C43.8%2012%2C46.2%2016%2C47.8%2020%2C48.6%2024%2C48.5%2028%2C47.5%2032%2C45.6%2036%2C42.9%2040%2C39.6%2044%2C35.8%2048%2C31.7%2052%2C27.4%2056%2C23.1%2060%2C19.0%2064%2C15.4%2068%2C12.2%2072%2C9.8%2076%2C8.2%2080%2C7.4%2084%2C7.5%2088%2C8.5%2092%2C10.4%2096%2C13.1%20100%2C16.4%20104%2C20.2%20108%2C24.3%20112%2C28.6%20116%2C32.9%20120%2C37.0%27/%3E%3Cpolyline%20points%3D%270%2C41.2%204%2C43.1%208%2C44.3%2012%2C44.8%2016%2C44.6%2020%2C43.7%2024%2C42.1%2028%2C39.8%2032%2C37.1%2036%2C33.9%2040%2C30.5%2044%2C27.0%2048%2C23.5%2052%2C20.2%2056%2C17.3%2060%2C14.8%2064%2C12.9%2068%2C11.7%2072%2C11.2%2076%2C11.4%2080%2C12.3%2084%2C13.9%2088%2C16.2%2092%2C18.9%2096%2C22.1%20100%2C25.5%20104%2C29.0%20108%2C32.5%20112%2C35.8%20116%2C38.7%20120%2C41.2%27/%3E%3Cpolyline%20points%3D%270%2C38.7%204%2C39.0%208%2C38.8%2012%2C38.1%2016%2C37.0%2020%2C35.5%2024%2C33.6%2028%2C31.6%2032%2C29.3%2036%2C27.0%2040%2C24.8%2044%2C22.6%2048%2C20.8%2052%2C19.2%2056%2C18.0%2060%2C17.3%2064%2C17.0%2068%2C17.2%2072%2C17.9%2076%2C19.0%2080%2C20.5%2084%2C22.4%2088%2C24.4%2092%2C26.7%2096%2C29.0%20100%2C31.2%20104%2C33.4%20108%2C35.2%20112%2C36.8%20116%2C38.0%20120%2C38.7%27/%3E%3Cpolyline%20points%3D%270%2C31.7%204%2C31.5%208%2C31.1%2012%2C30.5%2016%2C29.9%2020%2C29.1%2024%2C28.3%2028%2C27.5%2032%2C26.8%2036%2C26.0%2040%2C25.4%2044%2C24.9%2048%2C24.5%2052%2C24.3%2056%2C24.2%2060%2C24.3%2064%2C24.5%2068%2C24.9%2072%2C25.5%2076%2C26.1%2080%2C26.9%2084%2C27.7%2088%2C28.5%2092%2C29.2%2096%2C30.0%20100%2C30.6%20104%2C31.1%20108%2C31.5%20112%2C31.7%20116%2C31.8%20120%2C31.7%27/%3E%3Cpolyline%20points%3D%270%2C25.0%204%2C25.6%208%2C26.2%2012%2C27.0%2016%2C27.8%2020%2C28.6%2024%2C29.3%2028%2C30.1%2032%2C30.7%2036%2C31.2%2040%2C31.6%2044%2C31.8%2048%2C31.8%2052%2C31.7%2056%2C31.4%2060%2C31.0%2064%2C30.4%2068%2C29.8%2072%2C29.0%2076%2C28.2%2080%2C27.4%2084%2C26.7%2088%2C25.9%2092%2C25.3%2096%2C24.8%20100%2C24.4%20104%2C24.2%20108%2C24.2%20112%2C24.3%20116%2C24.6%20120%2C25.0%27/%3E%3Cpolyline%20points%3D%270%2C23.2%204%2C25.4%208%2C27.7%2012%2C30.0%2016%2C32.2%2020%2C34.2%2024%2C36.0%2028%2C37.4%2032%2C38.4%2036%2C38.9%2040%2C39.0%2044%2C38.6%2048%2C37.7%2052%2C36.4%2056%2C34.7%2060%2C32.8%2064%2C30.6%2068%2C28.3%2072%2C26.0%2076%2C23.8%2080%2C21.8%2084%2C20.0%2088%2C18.6%2092%2C17.6%2096%2C17.1%20100%2C17.0%20104%2C17.4%20108%2C18.3%20112%2C19.6%20116%2C21.3%20120%2C23.2%27/%3E%3C/svg%3E") center / 120px 56px;
 }
+
+/* chips */
+.chipface .chip-body { fill: var(--ink); }
+.chipface .chip-edge { stroke: var(--lime); }
+.chipface .chip-core { fill: var(--lime); }
+.chipface text { fill: var(--ink); font-family: var(--display); font-weight: 800; font-size: 13px; }
+.chipface.amber .chip-edge { stroke: var(--amber); }
+.chipface.amber .chip-core { fill: var(--amber); }
+.stack-svg { width: 5rem; height: auto; }
+.stack-svg .stack-side { fill: var(--lime-deep); }
+.stack-svg .stack-top { fill: var(--lime); stroke: var(--board); stroke-width: 1.5; }
+.stack-svg .stack-notch { stroke: var(--board); stroke-width: 5; }
+.stack-svg.risk .stack-side { fill: #c98f00; }
+.stack-svg.risk .stack-top { fill: var(--amber); }
+.stack-svg .stack-empty { fill: none; stroke: var(--led-faint); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.stack-svg g { animation: chip-drop 400ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes chip-drop { from { transform: translateY(-14px); opacity: 0; } }
+
+/* rubber stamp on a settled slip */
+.stamp {
+  display: inline-block; font-family: var(--display); font-weight: 800; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--dim); border: 2px solid currentColor; border-radius: var(--r-sm); padding: 0.12rem 0.5rem; rotate: -5deg;
+}
+.stamp.up { color: var(--up); }
+.stamp.down { color: var(--down); }
+
+/* the admin form lives inside a table cell, but it isn't table data */
+.table td .adm-form { font-family: var(--body); font-size: 1rem; white-space: normal; }
+
+@media (prefers-reduced-motion: reduce) { .stack-svg g { animation: none; } }

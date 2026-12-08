@@ -27,7 +27,8 @@ export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: 
                 background: { type: ColorType.Solid, color: "transparent" },
                 textColor: "#92ad98",
                 fontFamily: "'Martian Mono Variable', ui-monospace, monospace",
-                fontSize: 11,
+                // follows the page's own size, which grows with the window
+                fontSize: Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.7),
             },
             grid: { vertLines: { color: "rgba(182,255,46,0.07)" }, horzLines: { color: "rgba(182,255,46,0.07)" } },
             rightPriceScale: { borderColor: "rgba(182,255,46,0.25)" },
@@ -86,7 +87,7 @@ export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: 
                 ))}
             </div>
             <div style={{ position: "relative" }}>
-                <div ref={box} style={{ height: 360 }} />
+                <div ref={box} className="chart-box" />
                 {candles.length === 0 && (
                     <p
                         className="dim"

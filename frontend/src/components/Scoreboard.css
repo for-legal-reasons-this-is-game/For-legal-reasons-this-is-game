@@ -1,0 +1,10 @@
+.record { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 3rem; padding: 1.4rem 1.8rem; }
+.record h2 { display: grid; gap: 0.2rem; font-size: 1.4rem; }
+.record h2 span { font-family: var(--body); font-weight: 500; font-size: 0.8rem; color: var(--dim); letter-spacing: 0; }
+.record dl { display: grid; grid-template-columns: repeat(4, minmax(7rem, 1fr)); gap: 0 1.5rem; margin: 0; flex: 1; max-width: 48rem; text-align: center; }
+.record dd { margin: 0; font-family: var(--mono); font-weight: 700; font-size: 2.8rem; line-height: 1.15; }
+.record dt { font-size: 0.78rem; color: var(--dim); font-weight: 700; }
+.record .up dd { color: var(--lime); }
+.record .riding dd { color: var(--amber); }
+.record .down dd { color: var(--alarm); }
+@media (max-width: 760px) { .record dl { grid-template-columns: 1fr 1fr; } }

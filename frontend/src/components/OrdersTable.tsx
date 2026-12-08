@@ -147,7 +147,7 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
                                 <td data-label="Price" className="r">{o.limit_price ?? o.trigger_price ?? "market"}</td>
                                 <td data-label="Filled" className="r">{o.filled_base_quantity}</td>
                                 <td data-label="Status">
-                                    <span className={`chip ${st.tone}`}>{st.label}</span>
+                                    <span className={`stamp ${st.tone}`}>{st.label}</span>
                                     {o.reject_reason && <span className="fine"> {words(o.reject_reason)}</span>}
                                 </td>
                                 <td className="r wide">

@@ -11,6 +11,7 @@ import { Orders } from "./pages/Orders";
 import { Admin } from "./pages/Admin";
 import { LoginCall } from "./components/LoginCall";
 import { Tape } from "./components/Tape";
+import { Payout } from "./components/Payout";
 
 function Shell({ me, path, children }: { me: Me | null; path: string; children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -78,6 +79,7 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
             </header>
             <Tape />
             <main>{children}</main>
+            {me && <Payout key={me.user_id} userId={me.user_id} />}
             <footer className="footer">
                 <p className="fine">
                     * Everything on this site is a game. Balances, prices and trades are simulated by

@@ -5,6 +5,8 @@ import { api } from "../api";
 import type { Me } from "../types/Me";
 import { useLedgers, useWalletAccounts, type WalletAccount } from "../lib/accounts";
 import { Empty, ErrorNote } from "../components/Note";
+import { ChipFace } from "../components/Chips";
+import { Pile } from "../components/Pile";
 import { dateTimeOf, money, words } from "../lib/format";
 import "./Wallet.css";
 
@@ -148,6 +150,7 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
     return (
         <article className="panel acct">
             <header>
+                <ChipFace label={account.symbol?.slice(0, 1)} />
                 <h3>{account.symbol ?? "…"}</h3>
                 <span className="dim">{account.account_name}</span>
                 {account.account_status !== "active" && <span className="chip">{words(account.account_status)}</span>}
@@ -232,6 +235,7 @@ export function Wallet({ me }: { me: Me }) {
                     </Empty>
                 </div>
             )}
+            {accounts.length > 0 && <Pile accounts={accounts} />}
             <div className="wallet-grid">
                 {accounts.map((a) => (
                     <AccountCard key={a.account_id} account={a} me={me} />

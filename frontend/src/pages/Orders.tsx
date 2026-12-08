@@ -5,6 +5,7 @@ import type { Me } from "../types/Me";
 import type { OrderStatusFilter } from "../types/OrderStatusFilter";
 import { OrdersTable } from "../components/OrdersTable";
 import { MyTrades } from "../components/MyTrades";
+import { Scoreboard } from "../components/Scoreboard";
 import { Empty, ErrorNote } from "../components/Note";
 import { words } from "../lib/format";
 
@@ -27,6 +28,7 @@ export function Orders({ me }: { me: Me }) {
     return (
         <div className="stack">
             <h1 className="sec-title">Your orders</h1>
+            <Scoreboard userId={me.user_id} />
             <div role="group" aria-label="Filter by status" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                 {FILTERS.map((f) => (
                     <button
