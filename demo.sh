@@ -165,16 +165,14 @@ def accounts_of(user):
 
 
 def deposit(user, symbol, account, amount):
-    # the key comes from the account, so running this again pays nothing more. A key TigerBeetle
-    # has already refused answers 409 forever, so the next one is tried.
-    n = 0
+    # one key per account, so an account is funded once. Running this again answers 200 for the same
+    # amount, or 409 when the price (and so the amount) has moved since: either way it has its money
+    key = str(uuid.uuid5(uuid.UUID(account), "demo0"))
     for _ in range(15):
-        key = str(uuid.uuid5(uuid.UUID(account), f"demo{n}"))
         code, data = api(ADMIN, "POST", f"/accounts/{account}/deposit",
                          {"idempotency_key": key, "amount": str(amount)})
-        if code in (200, 201):
+        if code in (200, 201, 409):
             return
-        n += code == 409
         time.sleep(1.5)
     sys.exit(f"demo: funding {user}'s {symbol} failed (HTTP {code}) {data if data else ''}")
 
