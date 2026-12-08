@@ -1,0 +1,69 @@
+/* The jackpot: everything at once, on purpose. Movement only, no flashing. */
+.quest-jackpot { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--board); color: var(--fg); }
+.quest-jackpot[open] { display: grid; place-items: center; animation: jp-in 450ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes jp-in { from { clip-path: circle(0 at 50% 50%); } to { clip-path: circle(80% at 50% 50%); } }
+
+/* marquee bulbs around the whole screen */
+.quest-jackpot::before {
+  content: ""; position: absolute; inset: 0.6rem; pointer-events: none; z-index: 3;
+  --bulb: radial-gradient(circle, var(--amber) 0 0.3rem, transparent 0.34rem);
+  background:
+    var(--bulb) 0 0 / 2rem 0.8rem repeat-x, var(--bulb) 0 100% / 2rem 0.8rem repeat-x,
+    var(--bulb) 0 0 / 0.8rem 2rem repeat-y, var(--bulb) 100% 0 / 0.8rem 2rem repeat-y;
+  animation: jp-chase 700ms linear infinite;
+}
+@keyframes jp-chase { to { background-position: 2rem 0, -2rem 100%, 0 -2rem, 100% 2rem; } }
+
+.jp-lights i { position: absolute; top: -20vh; width: 24vw; height: 140vh; background: linear-gradient(rgba(182, 255, 46, 0.22), transparent 85%); clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%); transform-origin: 50% 0; animation: jp-sweep 3.4s ease-in-out infinite alternate; }
+.jp-lights i:first-child { left: -4vw; }
+.jp-lights i:last-child { right: -4vw; animation-delay: -1.7s; animation-direction: alternate-reverse; }
+@keyframes jp-sweep { from { transform: rotate(-42deg); } to { transform: rotate(12deg); } }
+
+.jp-rain i { position: absolute; top: -6rem; animation: jp-fall linear infinite backwards; opacity: 0.85; }
+.jp-rain svg, .jp-cannons svg { width: 100%; height: auto; display: block; }
+@keyframes jp-fall { 0% { transform: translateY(0) rotate(-25deg) rotateX(0); } 100% { transform: translateY(125vh) rotate(35deg) rotateX(720deg); } }
+
+.jp-cannons { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.jp-cannons i { position: absolute; bottom: -4rem; animation: jp-shoot 1.7s both; }
+.jp-cannons .left { left: -2rem; --dir: 1; }
+.jp-cannons .right { right: -2rem; --dir: -1; }
+@keyframes jp-shoot {
+  0% { transform: translate(0, 0) rotate(0); animation-timing-function: cubic-bezier(0.1, 0.7, 0.4, 1); }
+  50% { transform: translate(calc(var(--dir) * var(--x)), calc(-1 * var(--y))) rotate(360deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); }
+  100% { transform: translate(calc(var(--dir) * var(--x) * 1.7), 12vh) rotate(720deg); }
+}
+
+.jp-band { z-index: 3; position: absolute; left: -5vw; right: -5vw; bottom: 2vh; rotate: -3deg; background: var(--amber); color: var(--ink); overflow: hidden; white-space: nowrap; padding: 0.4rem 0; font-family: var(--display); font-weight: 800; font-size: 1.3rem; }
+.jp-band span { display: inline-block; animation: jp-scroll 30s linear infinite; }
+@keyframes jp-scroll { to { transform: translateX(-50%); } }
+
+.jp-stage { position: relative; z-index: 4; display: grid; justify-items: center; gap: min(1.1rem, 1.8vh); text-align: center; padding: 1rem; margin-bottom: 11vh; }
+.jp-stage h2 { font-family: var(--display); font-weight: 800; font-size: clamp(2.4rem, min(7vw, 11vh), 6rem); letter-spacing: -0.04em; line-height: 1; color: var(--lime); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.3em; }
+.jp-word { white-space: nowrap; }
+.jp-word span { display: inline-block; animation: jp-slam 550ms cubic-bezier(0.2, 1.7, 0.4, 1) both; }
+@keyframes jp-slam { from { opacity: 0; transform: translateY(-0.9em) scale(2.4) rotate(-18deg); } }
+.jp-task { font-weight: 700; font-size: 1.15rem; }
+
+.jp-reels { display: flex; gap: 0.6rem; padding: 0.6rem; border: 3px solid var(--amber); border-radius: var(--r-md); background: var(--board-hi); }
+.jp-reel { --chip: min(6rem, 12vh); display: block; width: var(--chip); height: var(--chip); overflow: hidden; background: var(--board); border-radius: var(--r-sm); }
+.jp-reel > span { display: block; animation-name: jp-spin; animation-timing-function: cubic-bezier(0.15, 0.7, 0.2, 1.08); animation-fill-mode: both; animation-delay: 500ms; }
+.jp-reel svg { display: block; width: var(--chip); height: var(--chip); padding: 0.3rem; }
+@keyframes jp-spin { from { transform: translateY(0); } to { transform: translateY(calc(-11 * var(--chip))); } }
+
+.jp-sum { font-family: var(--mono); font-weight: 800; font-size: clamp(2.2rem, min(5vw, 8vh), 4.4rem); line-height: 1; color: var(--amber); font-variant-numeric: tabular-nums; animation: jp-throb 500ms 3300ms 3 ease-in-out; }
+@keyframes jp-throb { 50% { transform: scale(1.14); } }
+
+.jp-stamp { position: absolute; right: -4rem; top: 42%; font-family: var(--display); font-weight: 800; font-size: 1.8rem; text-transform: uppercase; color: var(--alarm); border: 5px solid currentColor; border-radius: var(--r-md); padding: 0.3rem 0.9rem; rotate: 14deg; background: var(--board); animation: jp-stamp 420ms 3000ms cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes jp-stamp { from { opacity: 0; transform: scale(3.5); } }
+
+.jp-actions { display: grid; justify-items: center; gap: 0.6rem; min-height: 6.5rem; align-content: center; }
+.jp-actions .bulbs { font-size: 1.3rem; padding: 0.8rem 2.8rem; }
+.jp-paid { font-family: var(--display); font-weight: 700; font-size: 1.2rem; color: var(--lime); }
+.quest-jackpot .fine { max-width: 80ch; }
+
+@media (max-width: 900px) { .jp-stamp { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .jp-rain, .jp-cannons, .jp-lights { display: none; }
+  .quest-jackpot[open], .quest-jackpot::before, .jp-band span, .jp-word span, .jp-sum, .jp-stamp { animation: none; }
+  .jp-reel > span { animation: none; transform: translateY(calc(-11 * var(--chip))); }
+}
