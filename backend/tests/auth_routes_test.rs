@@ -188,6 +188,8 @@ fn protected_routes() -> Vec<(Method, String, Option<serde_json::Value>)> {
         (Method::GET, "/users".into(), None),
         (Method::GET, format!("/users/{u}"), None),
         (Method::GET, format!("/users/{u}/orders"), None),
+        (Method::GET, format!("/users/{u}/accounts"), None),
+        (Method::GET, format!("/users/{u}/trades"), None),
         (
             Method::POST,
             format!("/users/{u}/orders"),
@@ -254,6 +256,7 @@ async fn public_routes_work_without_login() {
         "/markets/NOPE",
         "/markets/NOPE/ticker",
         "/markets/NOPE/trades",
+        "/markets/NOPE/book",
         "/ledgers/NOPE",
     ] {
         assert_eq!(
@@ -328,6 +331,8 @@ async fn path_user_mismatch_is_403() {
     let cases = [
         (Method::GET, format!("/users/{b}"), None),
         (Method::GET, format!("/users/{b}/orders"), None),
+        (Method::GET, format!("/users/{b}/accounts"), None),
+        (Method::GET, format!("/users/{b}/trades"), None),
         (
             Method::POST,
             format!("/users/{b}/orders"),

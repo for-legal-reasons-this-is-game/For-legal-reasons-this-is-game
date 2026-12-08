@@ -95,10 +95,12 @@ async fn main() {
     let v1 = Router::new()
         .nest("/auth", backend::auth::handlers::router())
         .route("/users", get(v1::list_users))
+        .route("/users/{user_id}/accounts", get(v1::list_user_accounts))
         .route("/users/{user_id}/accounts", post(v1::create_account))
         .route("/users/{user_id}", get(v1::fetch_user))
         .route("/users/{user_id}/orders", get(v1::list_user_orders))
         .route("/users/{user_id}/orders", post(v1::create_order))
+        .route("/users/{user_id}/trades", get(v1::list_user_trades))
         .route(
             "/users/{user_id}/orders/{order_id}",
             delete(v1::cancel_order),
@@ -126,6 +128,7 @@ async fn main() {
         .route("/markets/{symbol}/orders", get(v1::list_market_orders))
         .route("/markets/{symbol}/trades", get(v1::list_market_trades))
         .route("/markets/{symbol}/ticker", get(v1::fetch_market_ticker))
+        .route("/markets/{symbol}/book", get(v1::fetch_market_book))
         .route("/markets/{symbol}/ws", get(live_trades::market_ws))
         .route("/orders/{order_id}", get(v1::fetch_order))
         .route("/orders/{order_id}/trades", get(v1::list_order_trades))

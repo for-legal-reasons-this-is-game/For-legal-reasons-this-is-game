@@ -2289,3 +2289,379 @@ async fn the_status_of_a_market_the_engine_has_not_confirmed_cannot_change() {
     assert_eq!(body["taker_fee_bps"], 40);
     assert_eq!(body["status"], "halted");
 }
+
+// --- account close, account list, trade history, order book --------------------------------
+
+/// A seeded market and user, with the account and read endpoints served on a local port. The fake
+/// engine answers `CancelOrders` with `unimplemented`, like the router.
+struct ReadEnv {
+    pool: PgPool,
+    c: Arc<tb::Client>,
+    w: World,
+    p: Party,
+    url: String,
+    store: MemoryStore,
+}
+
+async fn read_env() -> ReadEnv {
+    let (pool, c) = (pool().await, tb_client());
+    let w = world(&pool, &c).await;
+    let p = party(&pool, &c, &w).await;
+    let (eng, _) = engine(vec![]).await;
+    let state = app(&pool, &c, eng).await;
+    let router = Router::new()
+        .route("/accounts/{account_id}/close", post(v1::close_account))
+        .route("/users/{user_id}/accounts", get(v1::list_user_accounts))
+        .route("/users/{user_id}/trades", get(v1::list_user_trades))
+        .route("/markets/{symbol}/book", get(v1::fetch_market_book))
+        .with_state(state.clone());
+    let (router, store) = with_auth(router, &state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    ReadEnv {
+        pool,
+        c,
+        w,
+        p,
+        url,
+        store,
+    }
+}
+
+async fn close(e: &ReadEnv, user: Uuid, role: Role, account: Uuid) -> u16 {
+    acting_as(&e.store, user, role)
+        .await
+        .post(format!("{}/accounts/{account}/close", e.url))
+        .send()
+        .await
+        .expect("send close")
+        .status()
+        .as_u16()
+}
+
+async fn is_closed(e: &ReadEnv, account: Uuid) -> bool {
+    let found = e.c.lookup_accounts(&[account.as_u128()]).await.unwrap();
+    found[0].flags.contains(tb::AccountFlags::Closed)
+}
+
+#[tokio::test]
+async fn closing_an_account_with_an_open_order_is_409() {
+    // not reported yet, new, partially filled, pending trigger
+    for status in [None, Some(1), Some(2), Some(6)] {
+        let e = read_env().await;
+        let order = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+        set_order(&e.pool, order, "accepted", status).await;
+
+        for account in [e.p.base, e.p.quote] {
+            assert_eq!(
+                close(&e, e.p.user, Role::User, account).await,
+                409,
+                "{status:?}"
+            );
+            assert!(!is_closed(&e, account).await, "{status:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn closing_an_account_whose_orders_ended_is_204() {
+    let e = read_env().await;
+    // filled, cancelled, expired
+    for status in [3, 4, 5] {
+        let order = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+        set_order(&e.pool, order, "accepted", Some(status)).await;
+    }
+    let rejected = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+    set_order(&e.pool, rejected, "rejected", None).await;
+
+    assert_eq!(close(&e, e.p.user, Role::User, e.p.quote).await, 204);
+    assert!(is_closed(&e, e.p.quote).await);
+}
+
+#[tokio::test]
+async fn an_admin_cannot_close_someone_elses_account() {
+    let e = read_env().await;
+
+    assert_eq!(close(&e, Uuid::new_v4(), Role::Admin, e.p.quote).await, 404);
+    assert!(!is_closed(&e, e.p.quote).await);
+}
+
+/// GETs `path` as `user`, and returns the status and the body.
+async fn read(e: &ReadEnv, user: Uuid, role: Role, path: &str) -> (u16, Value) {
+    let res = acting_as(&e.store, user, role)
+        .await
+        .get(format!("{}{path}", e.url))
+        .send()
+        .await
+        .expect("send read");
+    let status = res.status().as_u16();
+    (status, res.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn accounts_are_listed_oldest_first_in_pages() {
+    let e = read_env().await;
+    // party() inserts the base account first
+    let path = format!("/users/{}/accounts?limit=1", e.p.user);
+
+    let (status, first) = read(&e, e.p.user, Role::User, &path).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["items"].as_array().unwrap().len(), 1);
+    assert_eq!(first["items"][0]["account_id"], e.p.base.to_string());
+    assert_eq!(first["items"][0]["account_user_id"], e.p.user.to_string());
+
+    let cursor = first["next_cursor"].as_str().expect("a second page");
+    let (_, second) = read(&e, e.p.user, Role::User, &format!("{path}&cursor={cursor}")).await;
+    assert_eq!(second["items"][0]["account_id"], e.p.quote.to_string());
+    assert_eq!(second["next_cursor"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_account_list_checks_its_input_and_the_caller() {
+    let e = read_env().await;
+    let path = format!("/users/{}/accounts", e.p.user);
+    let admin = Uuid::new_v4();
+
+    assert_eq!(read(&e, admin, Role::Admin, &path).await.0, 200);
+    assert_eq!(read(&e, Uuid::new_v4(), Role::User, &path).await.0, 403);
+    let unknown = format!("/users/{}/accounts", Uuid::new_v4());
+    assert_eq!(read(&e, admin, Role::Admin, &unknown).await.0, 404);
+    for bad in [
+        "limit=0",
+        "cursor=nonsense",
+        &format!("cursor=nonsense_{admin}"),
+    ] {
+        let (status, _) = read(&e, e.p.user, Role::User, &format!("{path}?{bad}")).await;
+        assert_eq!(status, 400, "{bad}");
+    }
+}
+
+/// A trade of 2.00 base at 10.00 where the seller was the taker. The buyer paid a fee of 0.02 and
+/// the seller 0.06.
+async fn insert_trade(e: &ReadEnv, buy: Uuid, sell: Uuid) -> Uuid {
+    let trade = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO trades (trade_id, market_id, buyer_order_id, seller_order_id, price, \
+         base_quantity, quote_quantity, buyer_fee, seller_fee, taker_side, engine_time) \
+         VALUES ($1, $2, $3, $4, 1000, 200, 2000, 2, 6, 2, now())",
+    )
+    .bind(trade)
+    .bind(e.w.market_id)
+    .bind(buy)
+    .bind(sell)
+    .execute(&e.pool)
+    .await
+    .expect("insert trade");
+    trade
+}
+
+#[tokio::test]
+async fn each_party_sees_its_own_side_of_a_trade() {
+    let e = read_env().await;
+    let other = party(&e.pool, &e.c, &e.w).await;
+    let buy = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+    let sell = insert_order(&e.pool, &e.w, &other, false, 1000).await;
+    let trade = insert_trade(&e, buy, sell).await;
+
+    let cases = [
+        (e.p.user, buy, "buy", "0.02", false),
+        (other.user, sell, "sell", "0.06", true),
+    ];
+    for (user, order, side, fee, is_taker) in cases {
+        let (status, body) = read(&e, user, Role::User, &format!("/users/{user}/trades")).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["next_cursor"], Value::Null);
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{side}");
+        let t = &items[0];
+        assert_eq!(t["trade_id"], trade.to_string());
+        assert_eq!(t["market"], e.w.symbol.as_str());
+        assert_eq!(t["order_id"], order.to_string());
+        assert_eq!(t["side"], side);
+        assert_eq!(t["fee"], fee);
+        assert_eq!(t["is_taker"], is_taker);
+        assert_eq!(t["price"], "10.00");
+        assert_eq!(t["base_quantity"], "2.00");
+        assert_eq!(t["quote_quantity"], "20.00");
+        assert!(t["engine_time"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn a_trade_with_yourself_shows_both_sides_across_pages() {
+    let e = read_env().await;
+    let buy = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+    let sell = insert_order(&e.pool, &e.w, &e.p, false, 1000).await;
+    insert_trade(&e, buy, sell).await;
+    let path = format!("/users/{}/trades?limit=1", e.p.user);
+
+    let (_, first) = read(&e, e.p.user, Role::User, &path).await;
+    let cursor = first["next_cursor"].as_str().expect("a second page");
+    let (_, second) = read(&e, e.p.user, Role::User, &format!("{path}&cursor={cursor}")).await;
+
+    let mut sides = [&first, &second].map(|page| page["items"][0]["side"].to_string());
+    sides.sort();
+    assert_eq!(sides, ["\"buy\"", "\"sell\""]);
+    assert_eq!(second["next_cursor"], Value::Null);
+}
+
+#[tokio::test]
+async fn trades_come_newest_first_and_filter_by_market() {
+    let e = read_env().await;
+    let other = party(&e.pool, &e.c, &e.w).await;
+    let buy = insert_order(&e.pool, &e.w, &e.p, true, RESERVED_BUY).await;
+    let sell = insert_order(&e.pool, &e.w, &other, false, 1000).await;
+    let older = insert_trade(&e, buy, sell).await;
+    let newer = insert_trade(&e, buy, sell).await;
+    let path = format!("/users/{}/trades", e.p.user);
+
+    let (_, all) = read(
+        &e,
+        e.p.user,
+        Role::User,
+        &format!("{path}?market={}", e.w.symbol),
+    )
+    .await;
+    assert_eq!(all["items"][0]["trade_id"], newer.to_string());
+    assert_eq!(all["items"][1]["trade_id"], older.to_string());
+
+    let elsewhere = world(&e.pool, &e.c).await;
+    let query = format!("{path}?market={}", elsewhere.symbol);
+    let (status, none) = read(&e, e.p.user, Role::User, &query).await;
+    assert_eq!(status, 200);
+    assert_eq!(none["items"], json!([]));
+}
+
+#[tokio::test]
+async fn the_trade_history_checks_its_input_and_the_caller() {
+    let e = read_env().await;
+    let path = format!("/users/{}/trades", e.p.user);
+    let admin = Uuid::new_v4();
+
+    assert_eq!(read(&e, admin, Role::Admin, &path).await.0, 200);
+    assert_eq!(read(&e, Uuid::new_v4(), Role::User, &path).await.0, 403);
+    let unknown = format!("/users/{}/trades", Uuid::new_v4());
+    assert_eq!(read(&e, admin, Role::Admin, &unknown).await.0, 404);
+    let query = format!("{path}?market=NOPE");
+    assert_eq!(read(&e, e.p.user, Role::User, &query).await.0, 404);
+    let bad_cursors = [
+        "limit=0".to_string(),
+        "cursor=nonsense".to_string(),
+        format!("cursor=2026-01-01T00:00:00Z_{admin}"),
+        format!("cursor=nonsense_{admin}_{admin}"),
+    ];
+    for bad in bad_cursors {
+        let (status, _) = read(&e, e.p.user, Role::User, &format!("{path}?{bad}")).await;
+        assert_eq!(status, 400, "{bad}");
+    }
+}
+
+/// An order resting on the book: good till cancelled, new, with `price` and `quantity` in raw
+/// units. `change` is SQL that then turns it into something else.
+async fn on_book(e: &ReadEnv, buyer: bool, price: i64, quantity: i64, change: &str) {
+    let order = insert_order(&e.pool, &e.w, &e.p, buyer, RESERVED_BUY).await;
+    sqlx::query(
+        "UPDATE orders SET submission = 'accepted', status = 1, limit_price = $2, \
+         base_quantity = $3 WHERE order_id = $1",
+    )
+    .bind(order)
+    .bind(price)
+    .bind(quantity)
+    .execute(&e.pool)
+    .await
+    .expect("rest the order");
+    if !change.is_empty() {
+        let sql = format!("UPDATE orders SET {change} WHERE order_id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(order)
+            .execute(&e.pool)
+            .await
+            .expect("change the order");
+    }
+}
+
+/// The book, asked for without logging in.
+async fn book(e: &ReadEnv, query: &str) -> (u16, Value) {
+    let url = format!("{}/markets/{}/book{query}", e.url, e.w.symbol);
+    let res = reqwest::get(url).await.expect("send book");
+    let status = res.status().as_u16();
+    (status, res.json().await.unwrap_or(Value::Null))
+}
+
+fn level(price: &str, quantity: &str) -> Value {
+    json!({ "price": price, "quantity": quantity })
+}
+
+#[tokio::test]
+async fn the_book_adds_up_what_is_left_at_each_price_best_first() {
+    let e = read_env().await;
+    on_book(&e, true, 900, 100, "").await;
+    on_book(&e, true, 1000, 300, "").await;
+    // partially filled: 150 of 200 is left
+    on_book(&e, true, 1000, 200, "status = 2, filled_base_quantity = 50").await;
+    on_book(&e, false, 1200, 400, "").await;
+    // a stop limit that already triggered, and a good till date order still in time
+    on_book(&e, false, 1100, 100, "order_type = 3").await;
+    on_book(
+        &e,
+        false,
+        1100,
+        100,
+        "time_in_force = 2, expire_time = now() + interval '1 hour'",
+    )
+    .await;
+
+    let (status, body) = book(&e, "").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["market"], e.w.symbol.as_str());
+    assert_eq!(
+        body["bids"],
+        json!([level("10.00", "4.50"), level("9.00", "1.00")])
+    );
+    assert_eq!(
+        body["asks"],
+        json!([level("11.00", "2.00"), level("12.00", "4.00")])
+    );
+
+    let (_, top) = book(&e, "?depth=1").await;
+    assert_eq!(top["bids"], json!([level("10.00", "4.50")]));
+    assert_eq!(top["asks"], json!([level("11.00", "2.00")]));
+}
+
+#[tokio::test]
+async fn orders_that_do_not_rest_are_not_in_the_book() {
+    let e = read_env().await;
+    for change in [
+        "submission = 'rejected'",
+        "status = NULL",     // the engine has not reported on it
+        "status = 3",        // filled
+        "status = 4",        // cancelled
+        "status = 5",        // expired
+        "status = 6",        // pending trigger
+        "order_type = 2",    // market
+        "order_type = 4",    // stop market
+        "time_in_force = 3", // immediate or cancel
+        "time_in_force = 4", // fill or kill
+        "time_in_force = 2, expire_time = now() - interval '1 second'",
+        "status = 2, filled_base_quantity = 100", // nothing left
+    ] {
+        on_book(&e, true, 1000, 100, change).await;
+    }
+
+    let (status, body) = book(&e, "").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["bids"], json!([]));
+    assert_eq!(body["asks"], json!([]));
+}
+
+#[tokio::test]
+async fn the_book_checks_its_input() {
+    let e = read_env().await;
+
+    assert_eq!(book(&e, "?depth=0").await.0, 400);
+    let unknown = reqwest::get(format!("{}/markets/NOPE/book", e.url))
+        .await
+        .unwrap();
+    assert_eq!(unknown.status().as_u16(), 404);
+}

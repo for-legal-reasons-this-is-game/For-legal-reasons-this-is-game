@@ -6,9 +6,7 @@ use axum::{
 use num_traits::FromPrimitive;
 use num_traits::ToPrimitive;
 use primitive_types::U256;
-use proto::{
-    CancelOrderRequest, CancelOrdersRequest, PlaceOrderRequest, PlaceOrderResponse, RejectReason,
-};
+use proto::{CancelOrderRequest, PlaceOrderRequest, PlaceOrderResponse, RejectReason};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use tokio::time::{Duration, timeout};
@@ -24,10 +22,11 @@ use crate::consumer::plan::fee_cap;
 use crate::consumer::stream::{Backoff, clock_jitter};
 use crate::domain::RejectReason as DomainRejectReason;
 use crate::domain::{
-    Account, AccountCodeType, AccountStatus, CancelReason, Ledger, Market, MarketRow, MarketStatus,
-    Order, OrderPage, OrderRow, OrderStatus, OrderType, Position, Side, Submission, Ticker,
-    TickerStats, TimeInForce, Trade, TradePage, TradeRow, Transfer, TransferDirection,
-    TransferPage, TriggerDirection, User, to_decimal,
+    Account, AccountCodeType, AccountPage, AccountStatus, BookLevelRow, CancelReason, Ledger,
+    Market, MarketRow, MarketStatus, Order, OrderBook, OrderPage, OrderRow, OrderStatus, OrderType,
+    Position, Side, Submission, Ticker, TickerStats, TimeInForce, Trade, TradePage, TradeRow,
+    Transfer, TransferDirection, TransferPage, TriggerDirection, User, UserTrade, UserTradePage,
+    UserTradeRow, to_decimal,
 };
 use crate::service::EngineClient;
 use crate::{bootstrap, domain::TransferCodeType};
@@ -201,6 +200,21 @@ fn page_query_error(e: sqlx::Error) -> StatusCode {
     }
 }
 
+/// Returns 404 when there is no such user.
+async fn require_user(pool: &PgPool, user_id: Uuid) -> Result<(), StatusCode> {
+    let exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users WHERE user_id = $1)")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if exists {
+        Ok(())
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
 /// The rows were asked for with `limit + 1`. This cuts the extra one off and, if there was one,
 /// gives the cursor of the next page (built from the last row that stays).
 fn next_page_cursor<T>(
@@ -312,6 +326,27 @@ pub struct DepositPayload {
 pub struct TransferQuery {
     limit: Option<u32>, // amount of transfers to return requested by the frontend (if none there's default of 50)
     cursor: Option<String>, // where the page starts, nothing == first ones, Some == the one with the timestamp + the other limit - 1 amount
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct AccountQuery {
+    limit: Option<u32>,     // same as in transferquery: default 50, max 100
+    cursor: Option<String>, // the next_cursor of the previous page, nothing == first page
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct UserTradeQuery {
+    market: Option<String>, // symbol of the market, none == all of them
+    limit: Option<u32>,     // same as in transferquery: default 50, max 100
+    cursor: Option<String>, // the next_cursor of the previous page, nothing == first page
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct BookQuery {
+    depth: Option<u32>, // price levels per side: default 50, max 100
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, TS)]
@@ -1193,7 +1228,7 @@ pub async fn create_account(
 }
 
 /// Closes an account. Returns no content if it was able to close it, or if it was already
-/// closed.
+/// closed. Returns a conflict while an open order uses the account.
 ///
 /// It doesn't need timeouts with TigerBeetle, because retrying is 100% safe.
 pub async fn close_account(
@@ -1218,38 +1253,21 @@ pub async fn close_account(
         return Err(StatusCode::FORBIDDEN);
     }
 
-    // this sends a cancelordersrequest for all the account's orders in all markets.
-    // a problem to solve later is that some orders might be in flight, we probably would want to
-    // credit the buyer/seller and forfeit the money exchanged or a different solution, we'll
-    // discuss
-
-    let symbols: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT m.symbol \
-         FROM orders o \
-         JOIN markets m ON m.market_id = o.market_id \
-         WHERE (o.base_account_id = $1 OR o.quote_account_id = $1) \
-           AND o.submission <> 'rejected' \
-           AND (o.status IS NULL OR o.status IN (1, 2, 6))",
+    // An open order still has money held for it. A closed account can't receive the refund, so the
+    // user has to cancel their orders first. The consumer moves the money before it saves the
+    // status, so an order that shows as ended has already been refunded.
+    let has_open_orders = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM orders \
+         WHERE (base_account_id = $1 OR quote_account_id = $1) \
+           AND submission <> 'rejected' \
+           AND (status IS NULL OR status IN (1, 2, 6)))",
     )
     .bind(account_id)
-    .fetch_all(&state.pg_connections)
+    .fetch_one(&state.pg_connections)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    for symbol in symbols {
-        let resp = state
-            .engine_client
-            .cancel_orders(CancelOrdersRequest {
-                command_id: Some(tb::id().into()),
-                market_symbol: symbol,
-                account_holder: Some(account.user_data_128.into()),
-            })
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
-
-        if resp.reject_reason() != RejectReason::Unspecified {
-            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-        }
+    if has_open_orders {
+        return Err(StatusCode::CONFLICT);
     }
 
     // searches for the source account for the transfer, shouldn't fail as it was created at the
@@ -1511,6 +1529,55 @@ pub async fn fetch_user(
             sqlx::Error::RowNotFound => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         })
+}
+
+/// An account with the creation time its page cursor is built from.
+#[derive(sqlx::FromRow)]
+struct ListedAccount {
+    #[sqlx(flatten)]
+    account: Account,
+    created_text: String,
+}
+
+/// Gives a user's accounts, oldest first. Balances come from the position endpoint.
+///
+/// Returns the page and the next cursor.
+pub async fn list_user_accounts(
+    State(state): State<AppState>,
+    who: AuthUser,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<AccountQuery>,
+) -> Result<Json<AccountPage>, StatusCode> {
+    check_user_path(&who, user_id, false)?;
+    let limit = page_limit(query.limit)?;
+    let (cursor_time, cursor_id) = parse_cursor_pg(query.cursor)?;
+    require_user(&state.pg_connections, user_id).await?;
+
+    let mut rows = sqlx::query_as::<_, ListedAccount>(
+        r#"SELECT *,
+                  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                      AS created_text
+           FROM accounts
+           WHERE account_user_id = $1
+             AND ($2::text IS NULL
+                  OR (created_at, account_id) > ($2::text::timestamptz, $3::uuid))
+           ORDER BY created_at, account_id
+           LIMIT $4"#,
+    )
+    .bind(user_id)
+    .bind(cursor_time)
+    .bind(cursor_id)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&state.pg_connections)
+    .await
+    .map_err(page_query_error)?;
+
+    let next_cursor = next_page_cursor(&mut rows, limit, |a| {
+        format!("{}_{}", a.created_text, a.account.account_id)
+    });
+    let items = rows.into_iter().map(|a| a.account).collect();
+
+    Ok(Json(AccountPage { items, next_cursor }))
 }
 
 /// Returns information about the account. Use this endpoint to poll the account's status.
@@ -2857,6 +2924,104 @@ pub async fn list_order_trades(
     Ok(Json(trades))
 }
 
+/// Where a page of a user's trades starts: `<timestamp>_<trade id>_<order id>`. The order id is
+/// there because a user who is on both sides of a trade has two rows for it.
+type UserTradeCursor = (Option<String>, Option<Uuid>, Option<Uuid>);
+
+fn parse_user_trade_cursor(cursor: Option<String>) -> Result<UserTradeCursor, StatusCode> {
+    let Some(cursor) = cursor else {
+        return Ok((None, None, None));
+    };
+    let (rest, order_id) = cursor.rsplit_once('_').ok_or(StatusCode::BAD_REQUEST)?;
+    let (time, trade_id) = parse_cursor_pg(Some(rest.to_string()))?;
+    let order_id = order_id.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok((time, trade_id, Some(order_id)))
+}
+
+/// Gives the trades of a user, newest first, each one as that user's side of it.
+///
+/// `market` (a symbol) can be used to filter.
+///
+/// Returns the page and the next cursor.
+pub async fn list_user_trades(
+    State(state): State<AppState>,
+    who: AuthUser,
+    Path(user_id): Path<Uuid>,
+    Query(query): Query<UserTradeQuery>,
+) -> Result<Json<UserTradePage>, StatusCode> {
+    check_user_path(&who, user_id, false)?;
+    let limit = page_limit(query.limit)?;
+    let (cursor_time, cursor_trade, cursor_order) = parse_user_trade_cursor(query.cursor)?;
+    require_user(&state.pg_connections, user_id).await?;
+
+    let market_id = match query.market {
+        None => None,
+        Some(symbol) => Some(
+            fetch_market_by_symbol(&state.pg_connections, &symbol)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .ok_or(StatusCode::NOT_FOUND)?
+                .market_id,
+        ),
+    };
+
+    // side 1 is buy, 2 is sell
+    let mut rows = sqlx::query_as::<_, UserTradeRow>(
+        r#"SELECT t.trade_id, t.market_id, o.order_id, o.side, t.price, t.base_quantity,
+                  t.quote_quantity,
+                  CASE WHEN o.side = 1 THEN t.buyer_fee ELSE t.seller_fee END AS fee,
+                  o.side = t.taker_side AS is_taker,
+                  to_char(t.engine_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                      AS engine_time
+           FROM orders o
+           JOIN trades t ON t.buyer_order_id = o.order_id OR t.seller_order_id = o.order_id
+           WHERE o.user_id = $1
+             AND ($2::int IS NULL OR t.market_id = $2)
+             AND ($3::text IS NULL
+                  OR (t.engine_time, t.trade_id, o.order_id)
+                      < ($3::text::timestamptz, $4::uuid, $5::uuid))
+           ORDER BY t.engine_time DESC, t.trade_id DESC, o.order_id DESC
+           LIMIT $6"#,
+    )
+    .bind(user_id)
+    .bind(market_id)
+    .bind(cursor_time)
+    .bind(cursor_trade)
+    .bind(cursor_order)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&state.pg_connections)
+    .await
+    .map_err(page_query_error)?;
+
+    let next_cursor = next_page_cursor(&mut rows, limit, |t| {
+        format!("{}_{}_{}", t.engine_time, t.trade_id, t.order_id)
+    });
+
+    let mut market_ids: Vec<i32> = rows.iter().map(|t| t.market_id).collect();
+    market_ids.sort_unstable();
+    market_ids.dedup();
+    let markets = fetch_markets_by_ids(&state.pg_connections, &market_ids)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let ledgers = load_ledgers(&state.pg_connections)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let items = rows
+        .into_iter()
+        .map(|t| {
+            let m = markets
+                .iter()
+                .find(|m| m.market_id == t.market_id)
+                .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+            let (base, quote) = find_market_ledgers(&ledgers, m)?;
+            UserTrade::from_row(t, m, base, quote)
+        })
+        .collect::<Result<Vec<_>, StatusCode>>()?;
+
+    Ok(Json(UserTradePage { items, next_cursor }))
+}
+
 /// Gives the trades of a market (by symbol), newest first.
 ///
 /// Returns the page and the next cursor.
@@ -2908,6 +3073,57 @@ pub async fn list_market_trades(
         .collect::<Result<Vec<_>, StatusCode>>()?;
 
     Ok(Json(TradePage { items, next_cursor }))
+}
+
+/// The order book of a market (by symbol): the quantity waiting at each price.
+///
+/// It is added up from the orders table, so it can be slightly behind the engine.
+pub async fn fetch_market_book(
+    State(state): State<AppState>,
+    Path(symbol): Path<String>,
+    Query(query): Query<BookQuery>,
+) -> Result<Json<OrderBook>, StatusCode> {
+    let depth = page_limit(query.depth)?;
+
+    let m = fetch_market_by_symbol(&state.pg_connections, &symbol)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    // One statement for both sides, so they are from the same moment. Only orders that can rest
+    // count: new or partially filled (1, 2), limit or stop limit (1, 3), good till cancelled or
+    // good till date (1, 2). Side 1 is buy, so its best price is the highest one.
+    let rows = sqlx::query_as::<_, BookLevelRow>(
+        r#"SELECT side, price, quantity
+           FROM (
+               SELECT side, limit_price AS price,
+                      sum(base_quantity - filled_base_quantity) AS quantity,
+                      row_number() OVER (
+                          PARTITION BY side
+                          ORDER BY CASE WHEN side = 1 THEN -limit_price ELSE limit_price END
+                      ) AS position
+               FROM orders
+               WHERE market_id = $1
+                 AND submission <> 'rejected'
+                 AND status IN (1, 2)
+                 AND order_type IN (1, 3)
+                 AND time_in_force IN (1, 2)
+                 AND (expire_time IS NULL OR expire_time > now())
+                 AND base_quantity > filled_base_quantity
+               GROUP BY side, limit_price
+           ) levels
+           WHERE position <= $2
+           ORDER BY side, position"#,
+    )
+    .bind(m.market_id)
+    .bind(i64::from(depth))
+    .fetch_all(&state.pg_connections)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let (base, _) = fetch_market_ledgers(&state.pg_connections, &m).await?;
+
+    Ok(Json(OrderBook::from_rows(rows, &m, &base)?))
 }
 
 /// A 24-hour summary of a market (by symbol), computed from its trades.
