@@ -82,12 +82,11 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                 <p className="fine">
                     * Everything on this site is a game. Balances, prices and trades are simulated by
                     our own trading engine and have no value outside it. Prices move because players
-                    trade, and players are the only reason they move. “Free” means free to start.
+                    trade, and players are the only reason they move. “Free” means there is nothing to pay with.
                     Past results do not predict future results, and neither do present ones.
                 </p>
                 <p className="fine">
-                    Fees are charged on every filled order, to the maker and to the taker, at the
-                    rates printed on each market’s bet slip. Orders can be cancelled until the moment they can’t.
+                    Orders can be cancelled until the moment they can’t.
                     Unrealized losses are not losses until you stop looking at them.
                 </p>
             </footer>

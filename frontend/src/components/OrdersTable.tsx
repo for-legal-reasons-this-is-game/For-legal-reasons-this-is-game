@@ -77,7 +77,6 @@ function Fills({ orderId }: { orderId: string }) {
                     <th className="r">Price</th>
                     <th className="r">Size</th>
                     <th className="r">Value</th>
-                    <th className="r">Fee paid</th>
                 </tr>
             </thead>
             <tbody>
@@ -87,7 +86,6 @@ function Fills({ orderId }: { orderId: string }) {
                         <td className="r">{t.price}</td>
                         <td className="r">{t.base_quantity}</td>
                         <td className="r">{t.quote_quantity}</td>
-                        <td className="r">{t.buyer_order_id === orderId ? t.buyer_fee : t.seller_fee}</td>
                     </tr>
                 ))}
             </tbody>

@@ -30,7 +30,6 @@ export function MyTrades({ userId, market }: { userId: string; market?: string }
                         <th className="r">Price</th>
                         <th className="r">Size</th>
                         <th className="r">Value</th>
-                        <th className="r">Fee paid</th>
                         <th>Role</th>
                     </tr>
                 </thead>
@@ -48,7 +47,6 @@ export function MyTrades({ userId, market }: { userId: string; market?: string }
                             <td data-label="Price" className="r">{groupInt(t.price)}</td>
                             <td data-label="Size" className="r">{groupInt(t.base_quantity)}</td>
                             <td data-label="Value" className="r">{groupInt(t.quote_quantity)}</td>
-                            <td data-label="Fee paid" className="r">{groupInt(t.fee)}</td>
                             <td data-label="Role" className="dim">{t.is_taker ? "taker" : "maker"}</td>
                         </tr>
                     ))}

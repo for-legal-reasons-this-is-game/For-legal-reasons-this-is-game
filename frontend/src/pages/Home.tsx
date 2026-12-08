@@ -49,8 +49,7 @@ export function Home({ me }: { me: Me | null }) {
                         )}
                     </div>
                     <p className="fine">
-                        *Free to start. Every order you place from here on has a fee, which is on the
-                        market page, in smaller type.
+                        *Free, and it stays that way: the money isn’t real in either direction.
                     </p>
                 </div>
 
