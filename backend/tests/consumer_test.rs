@@ -12,38 +12,13 @@ use backend::consumer::{self, Config, ConsumerError};
 use backend::domain::TransferCodeType;
 use cn_tigerbeetle as tb;
 use common::relay;
+use common::stack::{database_url, pool, unique_symbol};
 use sqlx::PgPool;
 use std::time::{Duration, SystemTime};
-use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 // --- helpers ----------------------------------------------------------------
-
-static MIGRATED: OnceCell<()> = OnceCell::const_new();
-
-fn database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:5433/backend".to_string())
-}
-
-async fn pool() -> PgPool {
-    let url = database_url();
-    let pool = PgPool::connect(&url).await.expect("connect to postgres");
-    MIGRATED
-        .get_or_init(|| async {
-            sqlx::migrate!("./migrations")
-                .run(&pool)
-                .await
-                .expect("migrations");
-        })
-        .await;
-    pool
-}
-
-fn unique_symbol(prefix: &str) -> String {
-    format!("{prefix}{}", &Uuid::new_v4().simple().to_string()[..10]).to_uppercase()
-}
 
 struct World {
     fee_account: Uuid,

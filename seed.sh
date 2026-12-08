@@ -53,8 +53,10 @@ kc -o /dev/null -X POST "$KC/admin/realms/e2e/users" -d "{\"username\":\"$HOUSE_
 \"credentials\":[{\"type\":\"password\",\"value\":\"$HOUSE_PASSWORD\",\"temporary\":false}]}"
 id="$(kc "$KC/admin/realms/e2e/users?username=$HOUSE_USER&exact=true" |
   python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["id"])')"
+# the `house` role keeps this account off the leaderboard
+kc -o /dev/null -X POST "$KC/admin/realms/e2e/roles" -d '{"name":"house"}'
 kc -o /dev/null -X POST "$KC/admin/realms/e2e/users/$id/role-mappings/realm" \
-  -d "[$(kc "$KC/admin/realms/e2e/roles/user")]"
+  -d "[$(kc "$KC/admin/realms/e2e/roles/user"),$(kc "$KC/admin/realms/e2e/roles/house")]"
 
 # --- log in the way a browser does, keeping the session cookies in $WORK ---------------------------
 login() { # login <user> <password>

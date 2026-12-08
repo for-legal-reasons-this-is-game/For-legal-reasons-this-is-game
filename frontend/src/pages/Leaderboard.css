@@ -1,0 +1,58 @@
+/* every class here starts with rl- (rich list), so nothing collides with other pages */
+.rl-hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2rem; align-items: stretch; }
+.rl-say { align-self: center; display: grid; gap: 1.1rem; min-width: 0; }
+.rl-say h1 { font-size: clamp(2.1rem, 4.2vw, 4rem); line-height: 1.12; overflow-wrap: anywhere; }
+.rl-say em { font-style: normal; display: inline-block; background: var(--board); color: var(--lime); border-radius: var(--r-sm); padding: 0 0.18em; white-space: nowrap; }
+.rl-say p { font-size: 1.2rem; font-weight: 500; color: var(--dim); max-width: 44ch; }
+
+.rl-stacks { list-style: none; margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 1rem; padding: 1.5rem 1.25rem 1.25rem; text-align: center; }
+.rl-stacks li { display: grid; justify-items: center; gap: 0.15rem; min-width: 0; }
+/* second, first, third: the winner in the middle */
+.rl-place-1 { order: 2; }
+.rl-place-2 { order: 1; }
+.rl-place-3 { order: 3; }
+.rl-stacks .stack-svg { width: min(7.5rem, 100%); margin-bottom: 0.7rem; }
+.rl-stacks b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-weight: 700; font-size: 1rem; }
+.rl-stacks span { font-family: var(--mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+.rl-stacks i { font-style: normal; font-size: 0.72rem; font-weight: 700; color: var(--dim); }
+.rl-place-1 span { color: var(--amber); }
+
+.rl-grid { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 1.25rem; align-items: start; }
+.rl-grid > aside { display: grid; gap: 1.5rem; grid-column: 2; }
+.rl-ladder { grid-column: 1; grid-row: 1; padding: 1.5rem; }
+.rl-ladder > .fine { margin-top: 0.9rem; }
+.rl-ladder td { padding-block: 0.75rem; }
+.rl-ladder .rl-rank { width: 4rem; font-family: var(--display); font-weight: 800; font-size: 1.15rem; }
+.rl-ladder .rl-who { max-width: 18rem; white-space: normal; overflow-wrap: anywhere; }
+.rl-who b { display: block; font-family: var(--body); font-size: 1rem; }
+.rl-who small { display: block; font-family: var(--body); font-size: 0.75rem; color: var(--dim); }
+.rl-ladder .rl-scale { width: 40%; }
+.rl-bar { display: block; height: 0.9rem; border-radius: 2px; background: var(--soft); overflow: hidden; }
+.rl-bar i { display: block; height: 100%; background: var(--lime); transform-origin: left; animation: rl-grow 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes rl-grow { from { transform: scaleX(0); } }
+.rl-ladder tbody tr:first-child .rl-bar i { background: var(--amber); }
+.rl-ladder tbody tr:first-child .rl-rank { color: var(--amber); }
+.rl-mine td { background: var(--soft-hover); }
+.rl-you { margin-left: 0.5rem; font-size: 0.68rem; font-weight: 800; background: var(--amber); color: var(--board); border-radius: var(--r-pill); padding: 0.05rem 0.5rem; vertical-align: 0.12em; }
+
+.rl-station { display: grid; gap: 0.9rem; }
+.rl-station h2, .rl-rules h2 { font-family: var(--display); font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
+.rl-pos { display: flex; align-items: baseline; gap: 0.7rem; margin-top: 0.4rem; }
+.rl-pos b { font-family: var(--display); font-weight: 800; font-size: 3.4rem; line-height: 1; letter-spacing: -0.04em; }
+.rl-pos span { color: var(--dim); font-weight: 700; }
+.rl-worth { font-family: var(--mono); font-weight: 700; font-size: 1.3rem; overflow-wrap: anywhere; }
+.rl-act { display: grid; justify-items: center; gap: 0.7rem; padding-top: 0.5rem; }
+.rl-act .btn { text-decoration: none; text-align: center; }
+.rl-act .bulbs { width: calc(100% - 24px); font-size: 1.15rem; border-radius: var(--r-md); padding-block: 0.8rem; }
+.rl-act .btn-ghost { text-decoration: underline; }
+
+.rl-rules { display: grid; gap: 0.7rem; padding: 0 0.25rem; }
+.rl-rules ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; font-size: 0.9rem; }
+
+@media (max-width: 960px) {
+  .rl-hero, .rl-grid { grid-template-columns: minmax(0, 1fr); }
+  .rl-grid > aside, .rl-ladder { grid-column: 1; grid-row: auto; }
+  .rl-grid > aside { order: -1; }
+}
+@media (max-width: 760px) { .rl-ladder .rl-scale { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rl-bar i { animation: none; } }

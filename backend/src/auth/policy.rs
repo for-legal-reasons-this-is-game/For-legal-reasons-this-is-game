@@ -33,6 +33,12 @@ pub fn role_from_realm_roles(roles: &[String]) -> Role {
     }
 }
 
+/// Whether the user is part of the house (admins, or the `house` realm role). The house is not a
+/// player, so the leaderboard leaves it out.
+pub fn is_house(roles: &[String]) -> bool {
+    roles.iter().any(|r| r == "admin" || r == "house")
+}
+
 /// Decides whether a request passes the CSRF `Origin` check.
 ///
 /// GET, HEAD and OPTIONS always pass. Any other method passes only when `origin` is present and
@@ -115,6 +121,15 @@ mod tests {
     fn no_roles_means_user() {
         assert_eq!(role_from_realm_roles(&[]), Role::User);
         assert_eq!(role_from_realm_roles(&["user".to_string()]), Role::User);
+    }
+
+    #[test]
+    fn admins_and_the_house_role_are_house() {
+        let roles = |r: &[&str]| r.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(is_house(&roles(&["admin"])));
+        assert!(is_house(&roles(&["user", "house"])));
+        assert!(!is_house(&roles(&["user"])));
+        assert!(!is_house(&[]));
     }
 
     #[test]

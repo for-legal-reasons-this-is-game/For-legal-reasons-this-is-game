@@ -186,6 +186,7 @@ fn protected_routes() -> Vec<(Method, String, Option<serde_json::Value>)> {
     vec![
         (Method::GET, "/auth/me".into(), None),
         (Method::GET, "/users".into(), None),
+        (Method::GET, "/leaderboard".into(), None),
         (Method::GET, format!("/users/{u}"), None),
         (Method::GET, format!("/users/{u}/orders"), None),
         (Method::GET, format!("/users/{u}/accounts"), None),
@@ -401,6 +402,13 @@ async fn user_reads_own_resources() {
         .await,
         200
     );
+    let board = call(Method::GET, "/leaderboard", Some(&cookie))
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(board.status(), 200);
+    let board: serde_json::Value = board.json().await.expect("json");
+    assert!(board["entries"].is_array());
 }
 
 #[tokio::test]

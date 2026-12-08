@@ -245,7 +245,7 @@ fi
 
 # --- tests ---------------------------------------------------------------
 echo "==> running integration tests"
-DATABASE_URL="$DATABASE_URL" cargo test --locked --test integration_test --test auth_routes_test
+DATABASE_URL="$DATABASE_URL" cargo test --locked --test integration_test --test auth_routes_test --test auth_test --test leaderboard_test
 
 echo "==> running consumer tests"
 DATABASE_URL="$DATABASE_URL" cargo test --locked --test consumer_test

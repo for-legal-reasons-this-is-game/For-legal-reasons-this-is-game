@@ -13,6 +13,7 @@ import { LoginCall } from "./components/LoginCall";
 import { Tape } from "./components/Tape";
 import { Payout } from "./components/Payout";
 import { Rewards } from "./pages/Rewards";
+import { Leaderboard } from "./pages/Leaderboard";
 import { RewardsLink } from "./components/RewardsLink";
 import { QuestParty } from "./components/QuestParty";
 import { NewQuest } from "./components/NewQuest";
@@ -59,6 +60,7 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                     {link("/wallet", "Wallet", path === "/wallet")}
                     {link("/orders", "Orders", path === "/orders")}
                     {me && <RewardsLink userId={me.user_id} active={path === "/rewards"} />}
+                    {link("/leaderboard", "Rich list", path === "/leaderboard")}
                     {me?.role === "admin" && link("/admin", "Admin", path === "/admin")}
                 </nav>
                 <div className="who">
@@ -108,6 +110,7 @@ function Body({ me, path }: { me: Me | null; path: string }) {
     if (path === "/wallet") return me ? <Wallet me={me} /> : <LoginCall what="your wallet" />;
     if (path === "/orders") return me ? <Orders me={me} /> : <LoginCall what="your orders" />;
     if (path === "/rewards") return me ? <Rewards me={me} /> : <LoginCall what="your rewards" />;
+    if (path === "/leaderboard") return me ? <Leaderboard me={me} /> : <LoginCall what="the rich list" />;
     if (path === "/admin") {
         if (!me) return <LoginCall what="the admin desk" />;
         if (me.role !== "admin")
