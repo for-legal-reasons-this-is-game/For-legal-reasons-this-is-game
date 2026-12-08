@@ -8,7 +8,6 @@
 #
 #  The site is served at https://localhost:8443 (Keycloak at keycloak.localhost).
 # =============================================================================
-DEMO_STATE := $(HOME)/.cache/transcendence-demo.json
 SEED_STATE := $(HOME)/.cache/transcendence-seed.json
 NAMESPACE := transcendence
 IMAGES := backend consumer router tradingengine frontend
@@ -49,7 +48,7 @@ ps:
 seed:
 	bash seed.sh
 
-# Fills the running stack with players, markets and trades, to have something to look at.
+# Adds some players and has them trade on the seeded markets.
 demo:
 	bash demo.sh
 
@@ -63,7 +62,7 @@ clean:
 		read answer; [ "$$answer" = "y" ] || { echo "Cancelled."; exit 1; }; \
 	fi
 	minikube delete
-	rm -f $(DEMO_STATE) $(SEED_STATE)
+	rm -f $(SEED_STATE)
 
 # clean, plus the images built on this machine.
 fclean: clean
