@@ -49,7 +49,9 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
 
     const [side, setSide] = useState<Side>("buy");
     const [amount, setAmount] = useState("");
-    const [limit, setLimit] = useState("");
+    // null until the player types: the field then holds the market price and follows it.
+    const [typedLimit, setLimit] = useState<string | null>(null);
+    const limit = typedLimit ?? lastPrice ?? "";
     const [done, setDone] = useState<Order | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
 
@@ -152,7 +154,7 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
                 <label className="field">
                     <span>Limit price</span>
                     <span className="input-wrap">
-                        <input className="input" inputMode="decimal" autoComplete="off" placeholder={lastPrice ?? "0.00"} value={limit} onChange={(e) => setLimit(e.target.value)} />
+                        <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={limit} onChange={(e) => setLimit(e.target.value)} />
                         <span className="suffix">{market.quote_asset.symbol}</span>
                     </span>
                 </label>
@@ -184,7 +186,11 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
                     className={`btn ticket-go ${side === "buy" ? "btn-go bulbs" : ""}`}
                     type="submit"
                     disabled={closed || missing || !ready || place.isPending}>
-                    {place.isPending ? "Placing…" : `${verb} ${market.base_asset.symbol}`}
+                    {place.isPending
+                        ? "Placing…"
+                        : !closed && !missing && !ready
+                          ? `Enter ${amount.trim() === "" ? "an amount" : "a price"}`
+                          : `${verb} ${market.base_asset.symbol}`}
                 </button>
             </div>
 
