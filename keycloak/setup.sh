@@ -7,6 +7,7 @@
 #    ConfigMap local-ca (transcendence namespace) for the backend to trust, and saved to
 #    $LOCAL_CA_EXPORT for your browser.
 #  - makes the ConfigMap keycloak-realm from keycloak/realm-e2e.json, which Keycloak imports
+#  - makes the ConfigMap keycloak-theme from keycloak/theme, the login pages, and selects it
 #  - sends keycloak.localhost to the ingress controller inside the cluster (CoreDNS rewrite)
 #  - applies keycloak/minikube and waits for Keycloak
 #
@@ -62,6 +63,14 @@ kubectl -n keycloak create configmap keycloak-realm \
   --from-file=realm-e2e.json="$ROOT/keycloak/realm-e2e.json" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
+# --- login theme -----------------------------------------------------------------------
+THEME="$ROOT/keycloak/theme/flr/login"
+theme_result="$(kubectl -n keycloak create configmap keycloak-theme \
+  --from-file="$THEME/theme.properties" --from-file="$THEME/messages" \
+  --from-file="$THEME/resources/css" --from-file="$THEME/resources/img" \
+  --from-file="$THEME/resources/fonts" \
+  --dry-run=client -o yaml | kubectl apply -f -)"
+
 # --- keycloak.localhost inside the cluster ---------------------------------------------
 kubectl apply -f "$ROOT/keycloak/minikube/edge.yaml" >/dev/null
 if ! kubectl -n kube-system get cm coredns -o jsonpath='{.data.Corefile}' | grep -q keycloak.localhost; then
@@ -79,4 +88,16 @@ kubectl apply -k "$ROOT/keycloak/minikube" >/dev/null
 kubectl -n keycloak rollout status statefulset/keycloak-db --timeout=300s
 # the first start builds the optimized server and imports the realm, which takes a few minutes
 kubectl -n keycloak rollout status deploy/keycloak --timeout=600s
+# Keycloak caches themes, so a changed one needs a restart
+if [[ "$theme_result" == *configured ]]; then
+  kubectl -n keycloak rollout restart deploy/keycloak >/dev/null
+  kubectl -n keycloak rollout status deploy/keycloak --timeout=600s
+fi
+# the realm file is only imported once, so realms made earlier are told about the theme here
+kubectl -n keycloak exec deploy/keycloak -- sh -c '
+  kc=/opt/keycloak/bin/kcadm.sh
+  $kc config credentials --config /tmp/kcadm --server http://localhost:8080 --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null &&
+  $kc update realms/e2e --config /tmp/kcadm -s loginTheme=flr
+  rm -f /tmp/kcadm' || log "could not select the login theme; set it in the admin console (realm e2e, Themes)"
 log "Keycloak is up: https://keycloak.localhost:8443 (once start.sh has opened the port)"

@@ -1,0 +1,117 @@
+/* The login pages in the app's two materials: mint banknote paper and ink. */
+@font-face { font-family: "Unbounded"; src: url("../fonts/unbounded.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Schibsted Grotesk"; src: url("../fonts/schibsted-grotesk.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url("../fonts/martian-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
+/* The page follows the system's dark mode with a class on <html>. These pages are paper either way,
+   so both states get the same values. */
+html, html.pf-v5-theme-dark {
+  --paper: #dfe9d0; --paper-hi: #f0f5e6; --paper-lo: #cddcbb; --ink: #08220f; --ink-dim: #3b5a44;
+  --lime: #b6ff2e; --amber: #ffb800; --down: #c4142a;
+  --display: "Unbounded", system-ui, sans-serif;
+  --body: "Schibsted Grotesk", system-ui, sans-serif;
+  --mono: "Martian Mono", ui-monospace, monospace;
+  color-scheme: light;
+  font-size: clamp(16px, 8px + 0.625vw, 24px);
+  background: var(--paper);
+
+  --pf-v5-global--FontFamily--text: var(--body);
+  --pf-v5-global--FontFamily--heading: var(--display);
+  --pf-v5-global--primary-color--100: var(--ink);
+  --pf-v5-global--primary-color--200: var(--ink);
+  --pf-v5-global--link--Color: var(--ink);
+  --pf-v5-global--link--Color--hover: var(--ink-dim);
+  --pf-v5-global--active-color--100: var(--ink);
+  --pf-v5-global--Color--100: var(--ink);
+  --pf-v5-global--Color--200: var(--ink-dim);
+  --pf-v5-global--BackgroundColor--100: var(--paper-hi);
+  --pf-v5-global--BorderColor--100: var(--ink);
+  --pf-v5-global--BorderColor--200: var(--ink);
+  --pf-v5-global--danger-color--100: var(--down);
+}
+
+html body#keycloak-bg { background: none; color: var(--ink); font-family: var(--body); min-height: 100vh; }
+
+/* the rosette, as on the site */
+body#keycloak-bg::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    repeating-radial-gradient(circle at 92% -8%, transparent 0 7px, rgba(8, 34, 15, 0.13) 7px 8px),
+    repeating-radial-gradient(circle at 99% 4%, transparent 0 9px, rgba(8, 34, 15, 0.11) 9px 10px),
+    repeating-radial-gradient(circle at 4% 108%, transparent 0 8px, rgba(8, 34, 15, 0.1) 8px 9px);
+  -webkit-mask-image: radial-gradient(circle at 92% 0%, #000 0, transparent 46%), radial-gradient(circle at 4% 100%, #000 0, transparent 38%);
+  mask-image: radial-gradient(circle at 92% 0%, #000 0, transparent 46%), radial-gradient(circle at 4% 100%, #000 0, transparent 38%);
+}
+
+/* legal strip */
+body#keycloak-bg::before {
+  content: "18+   Simulated trading. No real money moves, and no real money comes back. Please lose responsibly.";
+  position: absolute; inset: 0 0 auto; background: var(--amber); color: var(--ink); white-space: pre-wrap;
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; padding: 0.4rem 1rem; text-align: center;
+}
+
+.pf-v5-c-login { padding-block: 3.5rem 2rem; justify-content: center; }
+.pf-v5-c-login__container { grid-template-columns: minmax(0, 29rem); grid-template-areas: "header" "main"; width: 100%; max-width: none; justify-content: center; padding-inline: 1rem; }
+
+/* wordmark */
+.pf-v5-c-login__header { padding: 0; margin-bottom: 1.5rem; }
+#kc-header-wrapper.pf-v5-c-brand {
+  display: flex; align-items: center; justify-content: center; gap: 0.9rem; text-align: left; padding: 0;
+  font-family: var(--display); font-weight: 700; font-size: 1.15rem; line-height: 1.2; letter-spacing: -0.02em;
+  text-transform: none; color: var(--ink) !important;
+}
+#kc-header-wrapper::before { content: ""; flex: none; width: 3.6rem; height: 3.6rem; background: url("../img/chip.svg") center / contain no-repeat; }
+#kc-header-wrapper strong { background: var(--ink); color: var(--lime); border-radius: 3px; padding: 0 0.3rem; }
+
+/* the slip */
+.pf-v5-c-login__main {
+  position: relative; margin: 0; background: var(--paper-hi); border: 2px solid var(--ink); border-radius: 10px;
+  box-shadow: 0 18px 40px -22px rgba(8, 34, 15, 0.55);
+}
+.pf-v5-c-login__main::before {
+  content: ""; position: absolute; left: 6px; right: 6px; top: -2px; height: 9px; pointer-events: none;
+  background: radial-gradient(circle at 50% 0, var(--paper) 0 5px, var(--ink) 5.4px 6.8px, transparent 7.3px) top / 18px 9px repeat-x;
+}
+.pf-v5-c-login__main-header { border: 0; border-bottom: 2px dashed var(--ink); padding: 1.8rem 1.75rem 1.2rem; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27120%27%20height%3D%2756%27%20fill%3D%27none%27%20stroke%3D%27%2308220f%27%20stroke-opacity%3D%27.17%27%20stroke-width%3D%27.7%27%3E%3Cpolyline%20points%3D%270%2C28.0%204%2C32.6%208%2C36.9%2012%2C40.9%2016%2C44.3%2020%2C47.1%2024%2C48.9%2028%2C49.9%2032%2C49.9%2036%2C48.9%2040%2C47.1%2044%2C44.3%2048%2C40.9%2052%2C36.9%2056%2C32.6%2060%2C28.0%2064%2C23.4%2068%2C19.1%2072%2C15.1%2076%2C11.7%2080%2C8.9%2084%2C7.1%2088%2C6.1%2092%2C6.1%2096%2C7.1%20100%2C8.9%20104%2C11.7%20108%2C15.1%20112%2C19.1%20116%2C23.4%20120%2C28.0%27/%3E%3Cpolyline%20points%3D%270%2C37.0%204%2C40.6%208%2C43.8%2012%2C46.2%2016%2C47.8%2020%2C48.6%2024%2C48.5%2028%2C47.5%2032%2C45.6%2036%2C42.9%2040%2C39.6%2044%2C35.8%2048%2C31.7%2052%2C27.4%2056%2C23.1%2060%2C19.0%2064%2C15.4%2068%2C12.2%2072%2C9.8%2076%2C8.2%2080%2C7.4%2084%2C7.5%2088%2C8.5%2092%2C10.4%2096%2C13.1%20100%2C16.4%20104%2C20.2%20108%2C24.3%20112%2C28.6%20116%2C32.9%20120%2C37.0%27/%3E%3Cpolyline%20points%3D%270%2C41.2%204%2C43.1%208%2C44.3%2012%2C44.8%2016%2C44.6%2020%2C43.7%2024%2C42.1%2028%2C39.8%2032%2C37.1%2036%2C33.9%2040%2C30.5%2044%2C27.0%2048%2C23.5%2052%2C20.2%2056%2C17.3%2060%2C14.8%2064%2C12.9%2068%2C11.7%2072%2C11.2%2076%2C11.4%2080%2C12.3%2084%2C13.9%2088%2C16.2%2092%2C18.9%2096%2C22.1%20100%2C25.5%20104%2C29.0%20108%2C32.5%20112%2C35.8%20116%2C38.7%20120%2C41.2%27/%3E%3Cpolyline%20points%3D%270%2C38.7%204%2C39.0%208%2C38.8%2012%2C38.1%2016%2C37.0%2020%2C35.5%2024%2C33.6%2028%2C31.6%2032%2C29.3%2036%2C27.0%2040%2C24.8%2044%2C22.6%2048%2C20.8%2052%2C19.2%2056%2C18.0%2060%2C17.3%2064%2C17.0%2068%2C17.2%2072%2C17.9%2076%2C19.0%2080%2C20.5%2084%2C22.4%2088%2C24.4%2092%2C26.7%2096%2C29.0%20100%2C31.2%20104%2C33.4%20108%2C35.2%20112%2C36.8%20116%2C38.0%20120%2C38.7%27/%3E%3Cpolyline%20points%3D%270%2C31.7%204%2C31.5%208%2C31.1%2012%2C30.5%2016%2C29.9%2020%2C29.1%2024%2C28.3%2028%2C27.5%2032%2C26.8%2036%2C26.0%2040%2C25.4%2044%2C24.9%2048%2C24.5%2052%2C24.3%2056%2C24.2%2060%2C24.3%2064%2C24.5%2068%2C24.9%2072%2C25.5%2076%2C26.1%2080%2C26.9%2084%2C27.7%2088%2C28.5%2092%2C29.2%2096%2C30.0%20100%2C30.6%20104%2C31.1%20108%2C31.5%20112%2C31.7%20116%2C31.8%20120%2C31.7%27/%3E%3Cpolyline%20points%3D%270%2C25.0%204%2C25.6%208%2C26.2%2012%2C27.0%2016%2C27.8%2020%2C28.6%2024%2C29.3%2028%2C30.1%2032%2C30.7%2036%2C31.2%2040%2C31.6%2044%2C31.8%2048%2C31.8%2052%2C31.7%2056%2C31.4%2060%2C31.0%2064%2C30.4%2068%2C29.8%2072%2C29.0%2076%2C28.2%2080%2C27.4%2084%2C26.7%2088%2C25.9%2092%2C25.3%2096%2C24.8%20100%2C24.4%20104%2C24.2%20108%2C24.2%20112%2C24.3%20116%2C24.6%20120%2C25.0%27/%3E%3Cpolyline%20points%3D%270%2C23.2%204%2C25.4%208%2C27.7%2012%2C30.0%2016%2C32.2%2020%2C34.2%2024%2C36.0%2028%2C37.4%2032%2C38.4%2036%2C38.9%2040%2C39.0%2044%2C38.6%2048%2C37.7%2052%2C36.4%2056%2C34.7%2060%2C32.8%2064%2C30.6%2068%2C28.3%2072%2C26.0%2076%2C23.8%2080%2C21.8%2084%2C20.0%2088%2C18.6%2092%2C17.6%2096%2C17.1%20100%2C17.0%20104%2C17.4%20108%2C18.3%20112%2C19.6%20116%2C21.3%20120%2C23.2%27/%3E%3C/svg%3E"); }
+#kc-page-title { font-family: var(--display); font-weight: 800; font-size: 1.7rem; letter-spacing: -0.04em; line-height: 1.1; color: var(--ink); text-align: left; }
+.pf-v5-c-login__main-body { padding: 1.5rem 1.75rem 1.75rem; }
+
+/* fields */
+.pf-v5-c-form__label-text, .pf-v5-c-check__label { color: var(--ink-dim); font-weight: 700; font-size: 0.85rem; }
+.pf-v5-c-form-control, .pf-v5-c-button.pf-m-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--paper);
+  background: var(--paper); color: var(--ink);
+}
+.pf-v5-c-form-control { border: 1.5px solid var(--ink); border-radius: 4px; }
+.pf-v5-c-form-control::before, .pf-v5-c-form-control::after, .pf-v5-c-button.pf-m-control::after { border: 0; }
+.pf-v5-c-form-control > input { color: var(--ink); font-family: var(--mono); font-weight: 600; font-size: 0.9rem; min-height: 2.7rem; }
+.pf-v5-c-form-control > input:focus-visible { outline: 0; }
+.pf-v5-c-form-control:focus-within { background: #fff; outline: 3px solid var(--ink); outline-offset: 1px; }
+.pf-v5-c-form-control.pf-m-error { border-color: var(--down); }
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control { border: 1.5px solid var(--ink); border-radius: 4px; margin-left: 0.35rem; color: var(--ink); }
+.pf-v5-c-check__input { accent-color: var(--ink); }
+
+/* buttons and links */
+.pf-v5-c-button.pf-m-primary {
+  background: var(--ink); color: var(--lime); border-radius: 999px;
+  font-family: var(--display); font-weight: 700; font-size: 1rem; padding: 0.85rem 1.2rem;
+}
+.pf-v5-c-button.pf-m-primary:hover { background: #12401f; color: var(--lime); }
+.pf-v5-c-button.pf-m-secondary { color: var(--ink); border-radius: 999px; }
+.pf-v5-c-button.pf-m-secondary::after { border-color: var(--ink); border-radius: 999px; }
+.pf-v5-c-button:focus-visible, a:focus-visible, .pf-v5-c-check__input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pf-v5-c-login__main-body a, .pf-v5-c-login__main-footer a { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 0.18em; }
+.pf-v5-c-login__main-body a.pf-v5-c-button { text-decoration: none; }
+#kc-info { margin-top: 1.25rem; }
+.pf-v5-c-login__main-footer-band { background: var(--paper-lo); border-radius: 0 0 8px 8px; color: var(--ink); }
+
+.pf-v5-c-alert { background: var(--paper); --pf-v5-c-alert--BorderTopColor: var(--ink); }
+.pf-v5-c-alert.pf-m-danger { --pf-v5-c-alert--BorderTopColor: var(--down); }
+.pf-v5-c-alert__title, .pf-v5-c-helper-text__item-text { color: var(--ink); }
+.pf-v5-c-helper-text__item-text.pf-m-error, .pf-v5-c-form__label-required, .pf-v5-c-check__label-required { color: var(--down); }
+
+/* fine print under the slip */
+.pf-v5-c-login__container::after {
+  content: "* The money isn’t real in either direction. The urge to check the price is.";
+  grid-column: 1; margin-top: 1rem; font-size: 0.72rem; color: var(--ink-dim); text-align: center;
+}

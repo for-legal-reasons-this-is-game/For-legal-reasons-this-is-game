@@ -1,0 +1,20 @@
+.payout { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; padding: 1rem; }
+.payout::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(6, 14, 8, 0.62), rgba(6, 14, 8, 0.2) 70%); }
+.payout-card {
+  position: relative; z-index: 2; pointer-events: auto; text-align: center; display: grid; gap: 0.5rem; justify-items: center;
+  background: var(--board); border: 3px solid var(--lime); border-radius: var(--r-md); padding: 2.2rem 3rem 1.8rem; max-width: 40rem;
+  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.7);
+  animation: payout-in 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.payout-shout { font-family: var(--display); font-weight: 800; font-size: clamp(2.6rem, 7vw, 5rem); letter-spacing: -0.04em; line-height: 1; color: var(--lime); }
+.payout-sum { font-family: var(--mono); font-weight: 700; font-size: clamp(1.6rem, 3vw, 2.4rem); color: var(--amber); }
+.payout-card .btn { margin-top: 0.6rem; }
+.payout-rain { position: absolute; inset: 0; overflow: hidden; z-index: 1; }
+.payout-rain i { position: absolute; top: -5rem; animation-name: payout-fall; animation-timing-function: cubic-bezier(0.45, 0, 0.85, 0.7); animation-fill-mode: both; }
+.payout-rain svg { width: 100%; height: auto; display: block; }
+@keyframes payout-fall { to { transform: translateY(115vh) rotate(540deg); } }
+@keyframes payout-in { from { transform: scale(0.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .payout-rain { display: none; }
+  .payout-card { animation: none; }
+}

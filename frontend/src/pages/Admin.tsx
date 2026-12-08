@@ -72,12 +72,12 @@ function LedgerRow({ ledger }: { ledger: Ledger }) {
             <td>
                 <strong>{ledger.symbol}</strong>
             </td>
-            <td>{ledger.name}</td>
-            <td className="r">{ledger.decimals}</td>
-            <td>
+            <td data-label="Name">{ledger.name}</td>
+            <td data-label="Decimals" className="r">{ledger.decimals}</td>
+            <td data-label="Status">
                 <span className={`chip ${ledger.enabled ? "up" : "down"}`}>{ledger.enabled ? "Enabled" : "Disabled"}</span>
             </td>
-            <td className="r">
+            <td className="r wide">
                 <button className="btn" disabled={toggle.isPending} onClick={() => toggle.mutate()}>
                     {ledger.enabled ? "Disable" : "Enable"}
                 </button>
@@ -97,8 +97,6 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
     const [minQuote, setMinQuote] = useState("");
     const [qStep, setQStep] = useState("");
     const [pStep, setPStep] = useState("");
-    const [maker, setMaker] = useState("10");
-    const [taker, setTaker] = useState("60");
 
     const b = base || enabled[0]?.symbol || "";
     const q = quote || enabled.find((l) => l.symbol !== b)?.symbol || "";
@@ -115,8 +113,9 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
                 min_quote_quantity: minQuote.trim(),
                 quantity_step: qStep.trim() === "" ? null : qStep.trim(),
                 price_step: pStep.trim() === "" ? null : pStep.trim(),
-                maker_fee_bps: Number(maker),
-                taker_fee_bps: Number(taker),
+                // the engine charges no fees yet, but the API requires both rates
+                maker_fee_bps: 0,
+                taker_fee_bps: 0,
             }),
         onSuccess: () => {
             void qc.invalidateQueries({ queryKey: ["markets"] });
@@ -124,7 +123,7 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
     });
 
     const valid =
-        b !== "" && q !== "" && b !== q && minBase.trim() !== "" && minQuote.trim() !== "" && [priceDecimals, maker, taker].every((v) => v.trim() !== "" && Number.isInteger(Number(v)));
+        b !== "" && q !== "" && b !== q && minBase.trim() !== "" && minQuote.trim() !== "" && priceDecimals.trim() !== "" && Number.isInteger(Number(priceDecimals));
 
     return (
         <form
@@ -135,7 +134,7 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
             }}>
             <h2>Open a market</h2>
             <p className="dim">
-                New markets start halted and switch to trading once the engine confirms them. Fees are in basis points (100 = 1%).
+                New markets start halted and switch to trading once the engine confirms them.
             </p>
             <div className="adm-row">
                 <label className="field">
@@ -181,16 +180,6 @@ function CreateMarket({ ledgers }: { ledgers: Ledger[] }) {
                     <input className="input" inputMode="decimal" value={pStep} onChange={(e) => setPStep(e.target.value)} />
                 </label>
             </div>
-            <div className="adm-row">
-                <label className="field">
-                    <span>Maker fee (bps)</span>
-                    <input className="input" inputMode="numeric" value={maker} onChange={(e) => setMaker(e.target.value)} />
-                </label>
-                <label className="field">
-                    <span>Taker fee (bps)</span>
-                    <input className="input" inputMode="numeric" value={taker} onChange={(e) => setTaker(e.target.value)} />
-                </label>
-            </div>
             <button className="btn btn-go" disabled={!valid || create.isPending}>
                 {create.isPending ? "Opening…" : `Open ${symbol || "market"}`}
             </button>
@@ -216,8 +205,6 @@ function MarketRow({ market }: { market: Market }) {
     const [minQuote, setMinQuote] = useState(market.min_quote_quantity);
     const [qStep, setQStep] = useState(market.quantity_step);
     const [pStep, setPStep] = useState(market.price_step);
-    const [maker, setMaker] = useState(String(market.maker_fee_bps));
-    const [taker, setTaker] = useState(String(market.taker_fee_bps));
 
     const patch = useMutation({
         mutationFn: (p: MarketUpdatePayload) => api.markets.update(market.symbol, p),
@@ -241,8 +228,6 @@ function MarketRow({ market }: { market: Market }) {
         if (minQuote.trim() !== market.min_quote_quantity) p.min_quote_quantity = minQuote.trim();
         if (qStep.trim() !== market.quantity_step) p.quantity_step = qStep.trim();
         if (pStep.trim() !== market.price_step) p.price_step = pStep.trim();
-        if (Number(maker) !== market.maker_fee_bps) p.maker_fee_bps = Number(maker);
-        if (Number(taker) !== market.taker_fee_bps) p.taker_fee_bps = Number(taker);
         if (Object.values(p).every((v) => v === null)) return;
         patch.mutate(p);
     }
@@ -255,7 +240,7 @@ function MarketRow({ market }: { market: Market }) {
                         <strong>{market.symbol}</strong>
                     </a>
                 </td>
-                <td>
+                <td className="wide">
                     <select
                         className="input adm-select"
                         aria-label={`Status of ${market.symbol}`}
@@ -269,18 +254,15 @@ function MarketRow({ market }: { market: Market }) {
                         ))}
                     </select>
                 </td>
-                <td className="r">
-                    {market.maker_fee_bps} / {market.taker_fee_bps}
-                </td>
-                <td className="r">
+                <td className="r wide">
                     <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
-                        {open ? "Close" : "Edit limits and fees"}
+                        {open ? "Close" : "Edit limits"}
                     </button>
                 </td>
             </tr>
             {open && (
                 <tr>
-                    <td colSpan={4}>
+                    <td className="wide" colSpan={3}>
                         <form className="adm-form adm-edit" onSubmit={save}>
                             <div className="adm-row">
                                 <label className="field">
@@ -299,14 +281,6 @@ function MarketRow({ market }: { market: Market }) {
                                     <span>Price step</span>
                                     <input className="input" value={pStep} onChange={(e) => setPStep(e.target.value)} />
                                 </label>
-                                <label className="field">
-                                    <span>Maker fee (bps)</span>
-                                    <input className="input" inputMode="numeric" value={maker} onChange={(e) => setMaker(e.target.value)} />
-                                </label>
-                                <label className="field">
-                                    <span>Taker fee (bps)</span>
-                                    <input className="input" inputMode="numeric" value={taker} onChange={(e) => setTaker(e.target.value)} />
-                                </label>
                             </div>
                             <button className="btn btn-go" disabled={patch.isPending}>
                                 {patch.isPending ? "Saving…" : "Save changes"}
@@ -318,7 +292,7 @@ function MarketRow({ market }: { market: Market }) {
             )}
             {patch.isError && (
                 <tr>
-                    <td colSpan={4}>
+                    <td className="wide" colSpan={3}>
                         <ErrorNote error={patch.error} overrides={{ 400: "That change was refused. Check the values.", 404: "This market no longer exists." }} />
                     </td>
                 </tr>
@@ -334,7 +308,7 @@ function Users() {
     if (q.data.length === 0) return <Empty title="No players yet">Players appear after their first login.</Empty>;
     return (
         <div className="panel scroll">
-            <table className="table">
+            <table className="table rows">
                 <thead>
                     <tr>
                         <th>Name</th>
@@ -347,7 +321,7 @@ function Users() {
                             <td>
                                 <strong>{u.user_name}</strong>
                             </td>
-                            <td className="dim num">{u.user_id}</td>
+                            <td className="dim num wide">{u.user_id}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -371,12 +345,11 @@ export function Admin() {
                 {markets.isSuccess && markets.data.length === 0 && <Empty title="No markets yet">Add two assets, then open the first market below.</Empty>}
                 {markets.data && markets.data.length > 0 && (
                     <div className="panel scroll">
-                        <table className="table">
+                        <table className="table rows">
                             <thead>
                                 <tr>
                                     <th>Market</th>
                                     <th>Status</th>
-                                    <th className="r">Maker / taker (bps)</th>
                                     <th>
                                         <span className="sr">Actions</span>
                                     </th>
@@ -384,7 +357,7 @@ export function Admin() {
                             </thead>
                             <tbody>
                                 {markets.data.map((m) => (
-                                    <MarketRow key={`${m.symbol}-${m.status}-${m.maker_fee_bps}-${m.taker_fee_bps}-${m.min_base_quantity}-${m.min_quote_quantity}-${m.quantity_step}-${m.price_step}`} market={m} />
+                                    <MarketRow key={`${m.symbol}-${m.status}-${m.min_base_quantity}-${m.min_quote_quantity}-${m.quantity_step}-${m.price_step}`} market={m} />
                                 ))}
                             </tbody>
                         </table>
@@ -400,7 +373,7 @@ export function Admin() {
                 {ledgers.isError && <ErrorNote error={ledgers.error} />}
                 {ledgers.data && ledgers.data.length > 0 && (
                     <div className="panel scroll">
-                        <table className="table">
+                        <table className="table rows">
                             <thead>
                                 <tr>
                                     <th>Symbol</th>

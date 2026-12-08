@@ -1,9 +1,9 @@
-/* The bet slip: paper, scalloped top edge, dashed tear lines. */
+/* The bet slip: paper, dashed tear lines (the perforation and guilloche are in index.css). */
 .ticket {
   display: grid; gap: 0.95rem; align-content: start; position: relative;
-  background: var(--paper-hi); border-radius: 0 0 var(--r-md) var(--r-md); border-top-width: 2px;
+  background: var(--paper-hi); border-radius: 0 0 var(--r-md) var(--r-md);
 }
-.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.7rem; border-bottom: 2px dashed var(--ink); }
+.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .ticket-head h2 { font-family: var(--display); font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; }
 .ticket-head span { font-family: var(--mono); font-size: 0.7rem; font-weight: 700; color: var(--faint); }
 
@@ -17,13 +17,6 @@
 .ticket-side .side-buy:hover:not(.on) { background: var(--soft); color: var(--fg); }
 .ticket-side .on.side-buy { background: var(--board); color: var(--lime); }
 .ticket-side .on.side-sell { background: var(--paper-down); color: #fff; border-color: var(--paper-down); font-weight: 800; }
-
-.ticket-types { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.ticket-types button { border: 0; background: transparent; color: var(--dim); padding: 0.35rem 0.75rem; border-radius: var(--r-pill); font-weight: 700; font-size: 0.88rem; }
-.ticket-types button:hover { color: var(--fg); background: var(--soft); }
-.ticket-types .on { background: var(--ink); color: var(--paper-hi); }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
-.adv { justify-self: start; padding-left: 0; }
 
 .cta-wrap { padding: 10px; }
 .ticket-go { width: 100%; padding: 1.1rem; font-family: var(--display); font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; border-radius: var(--r-md); }

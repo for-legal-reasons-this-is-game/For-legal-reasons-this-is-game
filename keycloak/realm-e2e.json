@@ -4,6 +4,7 @@
   "sslRequired": "none",
   "registrationAllowed": true,
   "verifyEmail": false,
+  "loginTheme": "flr",
   "roles": {
     "realm": [
       { "name": "user" },

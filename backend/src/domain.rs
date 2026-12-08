@@ -66,6 +66,13 @@ pub struct Account {
     pub account_user_id: Uuid,
 }
 
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct AccountPage {
+    pub items: Vec<Account>,
+    pub next_cursor: Option<String>, // None means this was the last page
+}
+
 #[derive(Debug, Clone, Serialize, FromRow, TS)]
 #[ts(export)]
 pub struct Ledger {
@@ -652,6 +659,120 @@ impl Trade {
 pub struct TradePage {
     pub items: Vec<Trade>,
     pub next_cursor: Option<String>, // None means this was the last page
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct UserTradeRow {
+    pub trade_id: Uuid,
+    pub market_id: i32,
+    pub order_id: Uuid,
+    pub side: Side,
+    pub price: Decimal,
+    pub base_quantity: Decimal,
+    pub quote_quantity: Decimal,
+    pub fee: Decimal,
+    pub is_taker: bool,
+    pub engine_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct UserTrade {
+    pub trade_id: Uuid,
+    pub market: String,
+    pub order_id: Uuid,
+    pub side: Side,
+    #[ts(type = "string")]
+    pub price: Decimal,
+    #[ts(type = "string")]
+    pub base_quantity: Decimal,
+    #[ts(type = "string")]
+    pub quote_quantity: Decimal,
+    /// What this side paid, in the quote currency.
+    #[ts(type = "string")]
+    pub fee: Decimal,
+    pub is_taker: bool,
+    pub engine_time: String,
+}
+
+impl UserTrade {
+    pub fn from_row(
+        t: UserTradeRow,
+        market: &MarketRow,
+        base: &Ledger,
+        quote: &Ledger,
+    ) -> Result<Self, StatusCode> {
+        Ok(UserTrade {
+            trade_id: t.trade_id,
+            market: market.symbol.clone(),
+            order_id: t.order_id,
+            side: t.side,
+            price: scale_to_decimal(t.price, market.price_decimals)?,
+            base_quantity: scale_to_decimal(t.base_quantity, base.decimals)?,
+            quote_quantity: scale_to_decimal(t.quote_quantity, quote.decimals)?,
+            fee: scale_to_decimal(t.fee, quote.decimals)?,
+            is_taker: t.is_taker,
+            engine_time: t.engine_time,
+        })
+    }
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct UserTradePage {
+    pub items: Vec<UserTrade>,
+    pub next_cursor: Option<String>, // None means this was the last page
+}
+
+/// How one price level of the book comes from SQL.
+#[derive(Debug, sqlx::FromRow)]
+pub struct BookLevelRow {
+    pub side: Side,
+    pub price: Decimal,
+    pub quantity: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct BookLevel {
+    #[ts(type = "string")]
+    pub price: Decimal,
+    #[ts(type = "string")]
+    pub quantity: Decimal,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct OrderBook {
+    pub market: String,
+    pub bids: Vec<BookLevel>, // highest price first
+    pub asks: Vec<BookLevel>, // lowest price first
+}
+
+impl OrderBook {
+    /// Builds the book from its levels, which come best price first within each side.
+    pub fn from_rows(
+        rows: Vec<BookLevelRow>,
+        market: &MarketRow,
+        base: &Ledger,
+    ) -> Result<Self, StatusCode> {
+        let mut book = OrderBook {
+            market: market.symbol.clone(),
+            bids: Vec::new(),
+            asks: Vec::new(),
+        };
+        for row in rows {
+            let level = BookLevel {
+                price: scale_to_decimal(row.price, market.price_decimals)?,
+                quantity: scale_to_decimal(row.quantity, base.decimals)?,
+            };
+            match row.side {
+                Side::Buy => book.bids.push(level),
+                Side::Sell => book.asks.push(level),
+            }
+        }
+        Ok(book)
+    }
 }
 
 #[derive(Debug, sqlx::FromRow)]

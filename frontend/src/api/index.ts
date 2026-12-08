@@ -3,6 +3,12 @@
 import { http } from "./client";
 import type { User } from "../types/User";
 import type { Account } from "../types/Account";
+import type { AccountPage } from "../types/AccountPage";
+import type { AccountQuery } from "../types/AccountQuery";
+import type { BookQuery } from "../types/BookQuery";
+import type { OrderBook } from "../types/OrderBook";
+import type { UserTradePage } from "../types/UserTradePage";
+import type { UserTradeQuery } from "../types/UserTradeQuery";
 import type { AccountPayload } from "../types/AccountPayload";
 import type { Position } from "../types/Position";
 import type { Ledger } from "../types/Ledger";
@@ -56,6 +62,10 @@ export const api = {
     users: {
         list: () => http.get<User[]>("/users"),
         get: (userId: string) => http.get<User>(`/users/${seg(userId)}`),
+        accounts: (userId: string, query: AccountQuery) =>
+            http.get<AccountPage>(`/users/${seg(userId)}/accounts${toQueryString(query)}`),
+        trades: (userId: string, query: UserTradeQuery) =>
+            http.get<UserTradePage>(`/users/${seg(userId)}/trades${toQueryString(query)}`),
         createAccount: (userId: string, payload: AccountPayload) =>
             http.post<Account>(`/users/${seg(userId)}/accounts`, payload),
         orders: (userId: string, query: OrderQuery) =>
@@ -90,6 +100,8 @@ export const api = {
         update: (symbol: string, payload: MarketUpdatePayload) =>
             http.patch<Market>(`/markets/${seg(symbol)}`, payload),
         ticker: (symbol: string) => http.get<Ticker>(`/markets/${seg(symbol)}/ticker`),
+        book: (symbol: string, query: BookQuery) =>
+            http.get<OrderBook>(`/markets/${seg(symbol)}/book${toQueryString(query)}`),
         orders: (symbol: string, query: MarketOrderQuery) =>
             http.get<OrderPage>(`/markets/${seg(symbol)}/orders${toQueryString(query)}`),
         trades: (symbol: string, query: MarketTradeQuery) =>
