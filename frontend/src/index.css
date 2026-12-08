@@ -134,17 +134,6 @@ input, select { caret-color: var(--fg); accent-color: var(--ink); }
 /* ---------- shell ---------- */
 .shell { min-height: 100vh; display: flex; flex-direction: column; }
 
-.legalstrip {
-  background: var(--amber); color: var(--ink);
-  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
-  padding: 0.3rem var(--gutter);
-  display: flex; gap: 0.6rem; align-items: center;
-}
-.legalstrip::before {
-  content: "18+"; flex: none; font-family: var(--mono); font-size: 0.66rem; font-weight: 700;
-  border: 1.5px solid var(--ink); border-radius: var(--r-pill); padding: 0 0.4rem;
-}
-
 .topbar {
   display: flex; align-items: center; gap: 2rem;
   padding: 0.8rem var(--gutter);

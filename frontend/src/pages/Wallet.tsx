@@ -27,12 +27,16 @@ function Transfers({ accountId, decimals }: { accountId: string; decimals: numbe
     if (items.length === 0) return <p className="dim">No movements yet.</p>;
     return (
         <>
-        <table className="table">
+        <div className="scroll">
+        <table className="table tx">
             <tbody>
                 {items.map((t) => (
                     <tr key={t.transfer_id}>
-                        <td className="dim">{dateTimeOf(t.timestamp)}</td>
-                        <td>{words(t.kind)}</td>
+                        <td>
+                            {words(t.kind)}
+                            {/* the ledger counts in nanoseconds since 1970 */}
+                            <span className="tx-when">{dateTimeOf(new Date(Number(t.timestamp) / 1e6).toISOString())}</span>
+                        </td>
                         <td className={`r ${t.direction === "in" ? "up" : "down"}`}>
                             {t.direction === "in" ? "+" : "−"}
                             {money(t.amount, decimals)}
@@ -41,6 +45,7 @@ function Transfers({ accountId, decimals }: { accountId: string; decimals: numbe
                 ))}
             </tbody>
         </table>
+        </div>
         {next && (
             <button className="btn" style={{ marginTop: "0.6rem" }} disabled={pages[pages.length - 1].isPending} onClick={() => setCursors((c) => [...c, next])}>
                 Show older

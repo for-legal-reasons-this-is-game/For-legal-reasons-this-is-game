@@ -40,9 +40,6 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
 
     return (
         <div className="shell">
-            <div className="legalstrip">
-                Simulated trading. No real money moves, and no real money comes back. Please lose responsibly.
-            </div>
             <header className="topbar">
                 <a className="wordmark" href="#/">
                     <svg viewBox="0 0 40 40" aria-hidden="true">
