@@ -10,6 +10,11 @@ import type { Side } from "../types/Side";
 import { useWalletAccounts } from "../lib/accounts";
 import { money, words } from "../lib/format";
 import "./Ticket.css";
+import { Button } from "../ui/Button";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/Input";
+import { Message } from "../ui/Message";
+import { Panel } from "../ui/Panel";
 
 // The price "hold" below is decoration: it resets by itself and changes nothing about the order.
 function useHold(seconds: number) {
@@ -135,7 +140,7 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
     const verb = side === "buy" ? "Buy" : "Sell";
 
     return (
-        <form className="panel ticket" onSubmit={submit} aria-label={`Trade ${market.symbol}`}>
+        <Panel as="form" className="ticket" onSubmit={submit} aria-label={`Trade ${market.symbol}`}>
             <div className="ticket-head">
                 <h2>Bet slip</h2>
                 <span>{market.symbol}</span>
@@ -150,32 +155,24 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
             </div>
 
             {!closed && !missing && (
-                <label className="field">
-                    <span>Amount</span>
-                    <span className="input-wrap">
-                        <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                        <span className="suffix">{market.base_asset.symbol}</span>
-                    </span>
-                </label>
+                <Field label="Amount" suffix={market.base_asset.symbol}>
+                    <Input inputMode="decimal" autoComplete="off" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                </Field>
             )}
             {!closed && !missing && (
-                <label className="field">
-                    <span>Limit price</span>
-                    <span className="input-wrap">
-                        <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={limit} onChange={(e) => setLimit(e.target.value)} />
-                        <span className="suffix">{market.quote_asset.symbol}</span>
-                    </span>
-                </label>
+                <Field label="Limit price" suffix={market.quote_asset.symbol}>
+                    <Input inputMode="decimal" autoComplete="off" placeholder="0.00" value={limit} onChange={(e) => setLimit(e.target.value)} />
+                </Field>
             )}
             {estimate && <p className="dim num">{estimate}</p>}
 
             {accountsPending ? (
                 <p className="dim">Counting your chips…</p>
             ) : missing ? (
-                <div className="msg msg-ok">
+                <Message tone="ok">
                     You need a {market.base_asset.symbol} account and a {market.quote_asset.symbol} account to sit at this table.{" "}
                     <a href="#/wallet">Open them in your wallet</a>.
-                </div>
+                </Message>
             ) : (
                 <p className="fine">
                     In your wallet: {money(quoteBal, market.quote_asset.decimals > 4 ? 4 : market.quote_asset.decimals)} {market.quote_asset.symbol} ·{" "}
@@ -184,14 +181,16 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
             )}
 
             {closed && (
-                <div className="msg msg-error">
+                <Message tone="error">
                     This table is {market.status === "halted" ? "halted" : "closed to new orders"}. You can only cancel what is already there.
-                </div>
+                </Message>
             )}
 
             <div className="cta-wrap">
-                <button
-                    className={`btn ticket-go ${side === "buy" ? "btn-go bulbs" : ""}`}
+                <Button
+                    className="ticket-go"
+                    variant={side === "buy" ? "go" : "plain"}
+                    lights={side === "buy"}
                     type="submit"
                     disabled={closed || missing || !ready || place.isPending}>
                     {place.isPending
@@ -199,7 +198,7 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
                         : !closed && !missing && !ready
                           ? `Enter ${amount.trim() === "" ? "an amount" : "a price"}`
                           : `${verb} ${market.base_asset.symbol}`}
-                </button>
+                </Button>
             </div>
 
             <p className="hold" aria-hidden="true">
@@ -207,24 +206,24 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
             </p>
 
             {done && (
-                <div className={`msg ${done.submission === "rejected" ? "msg-error" : "msg-ok"}`} role="status">
+                <Message tone={done.submission === "rejected" ? "error" : "ok"} role="status">
                     {verdict.data?.cancel_reason === "self_trade"
                         ? "Stopped: this order would have traded with your own waiting order."
                         : SUBMISSION_NOTE[done.submission]}
                     {done.reject_reason ? ` Reason: ${words(done.reject_reason)}.` : ""}
                     {done.reject_detail ? ` ${done.reject_detail}` : ""}
-                </div>
+                </Message>
             )}
             {problem && (
-                <div className="msg msg-error" role="alert">
+                <Message tone="error" role="alert">
                     {problem}
-                </div>
+                </Message>
             )}
 
             <p className="fine">
                 Minimum {market.min_base_quantity} {market.base_asset.symbol}. Your order waits in the book until it fills or you cancel it. The
                 countdown above is decorative.
             </p>
-        </form>
+        </Panel>
     );
 }

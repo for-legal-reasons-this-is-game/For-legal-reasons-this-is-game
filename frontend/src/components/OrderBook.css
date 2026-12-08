@@ -1,5 +1,7 @@
+@layer components {
 .book td { padding-block: 0.3rem; border-bottom: 0; }
 .book tbody tr:not(.book-spread) { background-repeat: no-repeat; background-size: var(--share) 100%; background-position: right; }
 .book .book-up tr { background-image: linear-gradient(rgba(182, 255, 46, 0.14), rgba(182, 255, 46, 0.14)); }
 .book .book-down tr { background-image: linear-gradient(rgba(255, 77, 104, 0.17), rgba(255, 77, 104, 0.17)); }
 .book .book-spread td { text-align: center; color: var(--amber); font-size: 0.72rem; border-block: 1px solid var(--line); padding-block: 0.4rem; }
+}

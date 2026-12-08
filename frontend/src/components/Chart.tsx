@@ -8,6 +8,7 @@ import {
     type UTCTimestamp,
 } from "lightweight-charts";
 import { INTERVALS, toCandles, type Tick } from "../lib/candles";
+import { Button } from "../ui/Button";
 
 const LIME = "#b6ff2e";
 const ALARM = "#ff4d68";
@@ -75,23 +76,22 @@ export function Chart({ ticks, priceDecimals }: { ticks: Tick[]; priceDecimals: 
 
     return (
         <div>
-            <div role="group" aria-label="Candle size" style={{ display: "flex", gap: "0.35rem", marginBottom: "0.6rem" }}>
+            <div className="mb-[0.6rem] flex gap-[0.35rem]" role="group" aria-label="Candle size">
                 {INTERVALS.map((i) => (
-                    <button
+                    <Button
                         key={i.label}
-                        className={`btn ${i === interval ? "btn-go" : ""}`}
+                        variant={i === interval ? "go" : "plain"}
                         aria-pressed={i === interval}
                         onClick={() => setInterval_(i)}>
                         {i.label}
-                    </button>
+                    </Button>
                 ))}
             </div>
-            <div style={{ position: "relative" }}>
+            <div className="relative">
                 <div ref={box} className="chart-box" />
                 {candles.length === 0 && (
                     <p
-                        className="dim"
-                        style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+                        className="dim pointer-events-none absolute inset-0 grid place-items-center">
                         No trades to draw yet.
                     </p>
                 )}

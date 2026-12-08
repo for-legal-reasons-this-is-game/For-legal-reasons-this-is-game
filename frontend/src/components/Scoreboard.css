@@ -1,3 +1,4 @@
+@layer components {
 .record { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 3rem; padding: 1.4rem 1.8rem; }
 .record h2 { display: grid; gap: 0.2rem; font-size: 1.4rem; }
 .record h2 span { font-family: var(--body); font-weight: 500; font-size: 0.8rem; color: var(--dim); letter-spacing: 0; }
@@ -8,3 +9,4 @@
 .record .riding dd { color: var(--amber); }
 .record .down dd { color: var(--alarm); }
 @media (max-width: 760px) { .record dl { grid-template-columns: 1fr 1fr; } }
+}

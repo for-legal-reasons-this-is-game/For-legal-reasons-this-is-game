@@ -5,6 +5,10 @@ import type { DailyReward } from "../types/DailyReward";
 import type { Ledger } from "../types/Ledger";
 import { trimDecimals } from "../lib/format";
 import { ErrorNote } from "./Note";
+import { Button } from "../ui/Button";
+import { Input } from "../ui/Input";
+import { Panel } from "../ui/Panel";
+import { Select } from "../ui/Select";
 
 function Day({ day, current, ledgers }: { day: number; current: DailyReward | undefined; ledgers: Ledger[] }) {
     const qc = useQueryClient();
@@ -24,17 +28,17 @@ function Day({ day, current, ledgers }: { day: number; current: DailyReward | un
                 save.mutate();
             }}>
             <h3>Day {day}</h3>
-            <input className="input" inputMode="decimal" aria-label={`Day ${day} amount`} placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <select className="input" aria-label={`Day ${day} asset`} value={asset} onChange={(e) => setAsset(e.target.value)}>
+            <Input inputMode="decimal" aria-label={`Day ${day} amount`} placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Select aria-label={`Day ${day} asset`} value={asset} onChange={(e) => setAsset(e.target.value)}>
                 {enabled.map((l) => (
                     <option key={l.symbol} value={l.symbol}>
                         {l.symbol}
                     </option>
                 ))}
-            </select>
-            <button className="btn" disabled={save.isPending || !changed || amount.trim() === "" || !asset}>
+            </Select>
+            <Button disabled={save.isPending || !changed || amount.trim() === "" || !asset}>
                 {save.isPending ? "Saving…" : changed ? "Save" : "Saved"}
-            </button>
+            </Button>
             {save.isError && <ErrorNote error={save.error} overrides={{ 400: "That amount isn’t valid for this asset." }} />}
         </form>
     );
@@ -46,11 +50,11 @@ export function DailyPrizes({ ledgers }: { ledgers: Ledger[] }) {
     if (days.isError) return <ErrorNote error={days.error} />;
     if (!days.data) return <p className="dim">Loading the prizes…</p>;
     return (
-        <div className="panel prizes">
+        <Panel className="prizes">
             {Array.from({ length: 7 }, (_, i) => {
                 const current = days.data.find((d) => d.day === i + 1);
                 return <Day key={`${i}-${current?.asset}-${current?.amount}`} day={i + 1} current={current} ledgers={ledgers} />;
             })}
-        </div>
+        </Panel>
     );
 }

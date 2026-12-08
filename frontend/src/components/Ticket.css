@@ -1,3 +1,4 @@
+@layer components {
 /* The bet slip: paper, dashed tear lines (the perforation and guilloche are in index.css). */
 .ticket {
   display: grid; gap: 0.95rem; align-content: start; position: relative;
@@ -24,3 +25,4 @@
 .ticket-go:not(.btn-go):not(:disabled):hover { background: #9e0f21; border-color: #9e0f21; color: #fff; }
 .hold { text-align: center; font-family: var(--mono); font-size: 0.72rem; color: var(--paper-down); font-variant-numeric: tabular-nums; margin-top: -0.3rem; }
 .ticket .fine:last-child { border-top: 2px dashed var(--paper-line); padding-top: 0.7rem; }
+}

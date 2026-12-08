@@ -3,6 +3,7 @@ import { api } from "../api";
 import { dateTimeOf, groupInt } from "../lib/format";
 import { marketPath } from "../lib/router";
 import { Empty, ErrorNote } from "./Note";
+import { Button } from "../ui/Button";
 
 // The player's own side of every fill, newest first. With `market`, only that market's.
 export function MyTrades({ userId, market }: { userId: string; market?: string }) {
@@ -54,9 +55,9 @@ export function MyTrades({ userId, market }: { userId: string; market?: string }
             </table>
             {q.isError && <ErrorNote error={q.error} />}
             {q.hasNextPage && (
-                <button className="btn more" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+                <Button className="more" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
                     {q.isFetchingNextPage ? "Loading…" : "Show older"}
-                </button>
+                </Button>
             )}
         </div>
     );

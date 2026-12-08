@@ -1,3 +1,4 @@
+@layer components {
 .payout { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; padding: 1rem; }
 .payout::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(6, 14, 8, 0.62), rgba(6, 14, 8, 0.2) 70%); }
 .payout-card {
@@ -17,4 +18,5 @@
 @media (prefers-reduced-motion: reduce) {
   .payout-rain { display: none; }
   .payout-card { animation: none; }
+}
 }

@@ -5,6 +5,7 @@ import { money, words } from "../lib/format";
 import { ChipFace } from "./Chips";
 import { DepositForm } from "./DepositForm";
 import { Empty, ErrorNote } from "./Note";
+import { Chip } from "../ui/Chip";
 
 function Funded({ account }: { account: WalletAccount }) {
     const pos = useQuery({
@@ -19,7 +20,7 @@ function Funded({ account }: { account: WalletAccount }) {
                 <strong>{money(pos.data?.net_posted, Math.min(account.ledger?.decimals ?? 2, 8))}</strong> {account.symbol}
                 <span className="dim">{account.account_name}</span>
             </p>
-            {account.account_status === "active" ? <DepositForm account={account} /> : <span className="chip">{words(account.account_status)}</span>}
+            {account.account_status === "active" ? <DepositForm account={account} /> : <Chip>{words(account.account_status)}</Chip>}
         </li>
     );
 }

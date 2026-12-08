@@ -8,6 +8,8 @@ import { MyTrades } from "../components/MyTrades";
 import { Scoreboard } from "../components/Scoreboard";
 import { Empty, ErrorNote } from "../components/Note";
 import { words } from "../lib/format";
+import { Button } from "../ui/Button";
+import { Panel } from "../ui/Panel";
 
 const FILTERS: (OrderStatusFilter | "all")[] = ["all", "open", "filled", "cancelled", "expired"];
 
@@ -29,21 +31,21 @@ export function Orders({ me }: { me: Me }) {
         <div className="stack">
             <h1 className="sec-title">Your orders</h1>
             <Scoreboard userId={me.user_id} />
-            <div role="group" aria-label="Filter by status" style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+            <div className="flex flex-wrap gap-[0.35rem]" role="group" aria-label="Filter by status">
                 {FILTERS.map((f) => (
-                    <button
+                    <Button
                         key={f}
-                        className={`btn ${f === status ? "btn-go" : ""}`}
+                        variant={f === status ? "go" : "plain"}
                         aria-pressed={f === status}
                         onClick={() => {
                             setStatus(f);
                             setCursors([null]);
                         }}>
                         {f === "all" ? "All" : words(f)}
-                    </button>
+                    </Button>
                 ))}
             </div>
-            <div className="panel">
+            <Panel>
                 {q.isError && <ErrorNote error={q.error} />}
                 {q.isSuccess && q.data.items.length === 0 && (
                     <Empty title="Nothing here yet">
@@ -53,22 +55,21 @@ export function Orders({ me }: { me: Me }) {
                 {q.isSuccess && q.data.items.length > 0 && (
                     <OrdersTable orders={q.data.items} userId={me.user_id} showMarket />
                 )}
-                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.9rem" }}>
-                    <button className="btn" disabled={cursors.length === 1} onClick={() => setCursors((c) => c.slice(0, -1))}>
+                <div className="mt-[0.9rem] flex gap-[0.5rem]">
+                    <Button disabled={cursors.length === 1} onClick={() => setCursors((c) => c.slice(0, -1))}>
                         Newer
-                    </button>
-                    <button
-                        className="btn"
+                    </Button>
+                    <Button
                         disabled={!q.data?.next_cursor || q.isPlaceholderData}
                         onClick={() => q.data?.next_cursor && setCursors((c) => [...c, q.data!.next_cursor])}>
                         Older
-                    </button>
+                    </Button>
                 </div>
-            </div>
+            </Panel>
             <h2 className="sec-title">Your trades</h2>
-            <div className="panel">
+            <Panel>
                 <MyTrades userId={me.user_id} />
-            </div>
+            </Panel>
         </div>
     );
 }

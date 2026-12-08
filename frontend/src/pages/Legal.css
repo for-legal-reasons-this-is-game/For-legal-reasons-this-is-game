@@ -1,0 +1,9 @@
+@layer components {
+/* long reading: one narrow column on paper */
+.legal { max-width: 46rem; margin: 0 auto; }
+.legal .panel { padding: clamp(1.25rem, 3vw, 2.25rem); line-height: 1.65; }
+.legal .panel > h2 { margin: 1.8rem 0 0.5rem; line-height: 1.3; }
+.legal p, .legal ul { max-width: 70ch; }
+.legal p + p, .legal ul + p { margin-top: 0.8rem; }
+.legal ul { margin: 0.6rem 0 0; padding-left: 1.2rem; }
+}

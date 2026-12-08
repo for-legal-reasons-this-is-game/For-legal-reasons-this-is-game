@@ -62,7 +62,7 @@ function toQueryString(query: Record<string, string | number | null>): string {
 
 export const api = {
     auth: {
-        me: () => http.get<Me>("/auth/me"),
+        me: () => http.get<Me | null>("/auth/me"),
         logout: () => http.post<void>("/auth/logout"),
     },
     users: {

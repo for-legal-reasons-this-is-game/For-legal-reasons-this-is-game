@@ -1,10 +1,11 @@
 import { errorMessage } from "../api";
+import { Message } from "../ui/Message";
 
 export function ErrorNote({ error, overrides }: { error: unknown; overrides?: Record<number, string> }) {
     return (
-        <div className="msg msg-error" role="alert">
+        <Message tone="error" role="alert">
             {errorMessage(error, overrides)}
-        </div>
+        </Message>
     );
 }
 

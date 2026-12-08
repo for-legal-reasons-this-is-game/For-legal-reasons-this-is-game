@@ -1,3 +1,4 @@
+@layer components {
 .mp { display: grid; gap: 1.5rem; }
 .mp-head { display: grid; grid-template-columns: auto 1fr; gap: 1rem 2.5rem; align-items: end; }
 .mp-title { font-family: var(--display); font-weight: 800; font-size: var(--step-3); line-height: 1; letter-spacing: -0.04em; }
@@ -31,3 +32,4 @@
 .stake figcaption b { font-family: var(--mono); font-size: 1rem; }
 .stake figcaption span { font-size: 0.75rem; color: var(--dim); }
 .stake-line { font-size: 0.85rem; color: var(--amber); text-align: center; }
+}

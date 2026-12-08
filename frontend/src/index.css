@@ -4,6 +4,40 @@
    BOARD is what you watch (black LED boards, lime when it goes up, red when it doesn't).
    Every component reads semantic variables, so the same table or chip works on either material. */
 
+/* Tailwind supplies the theme and the utility classes. Its base reset (preflight) is left out on
+   purpose: the base styles below are the design. */
+@layer theme, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(".");
+/* `table` is one of our class names (data tables); Tailwind must not also define it */
+@source not inline("table");
+
+/* The design tokens, as Tailwind's theme: bg-paper, text-dim, font-display, rounded-md…
+   `inline` keeps the var() in each utility, so they recolour inside a .board like everything else. */
+@theme inline {
+  --color-*: initial;
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-board: var(--board);
+  --color-lime: var(--lime);
+  --color-alarm: var(--alarm);
+  --color-amber: var(--amber);
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-dim: var(--dim);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --font-display: var(--display);
+  --font-body: var(--body);
+  --font-mono: var(--mono);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-pill: var(--r-pill);
+}
+
+@layer components {
 :root {
   /* paper: banknote mint, ink green */
   --paper: #dfe9d0;
@@ -371,3 +405,4 @@ h1.sec-title { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
 .nag-claim { animation: nag 1.4s ease-in-out infinite; }
 @keyframes nag { 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .nag-claim { animation: none; } }
+}

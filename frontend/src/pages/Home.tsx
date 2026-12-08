@@ -6,6 +6,9 @@ import { ErrorNote, Empty } from "../components/Note";
 import { direction, money, percent } from "../lib/format";
 import { go, marketPath } from "../lib/router";
 import "./Home.css";
+import { Button } from "../ui/Button";
+import { Chip } from "../ui/Chip";
+import { Panel, PanelHead } from "../ui/Panel";
 
 // Where the latest price sits between today's low and high.
 function Range({ low, high, last }: { low?: string | null; high?: string | null; last?: string | null }) {
@@ -57,14 +60,14 @@ export function Home({ me }: { me: Me | null }) {
                     <div className="hero-cta">
                         {me ? (
                             fm && (
-                                <button className="btn btn-go btn-xl bulbs" onClick={() => go(marketPath(fm.symbol))}>
+                                <Button variant="go" size="xl" lights onClick={() => go(marketPath(fm.symbol))}>
                                     Take a seat at {fm.symbol}
-                                </button>
+                                </Button>
                             )
                         ) : (
-                            <a className="btn btn-go btn-xl bulbs" href="/api/v1/auth/login">
+                            <Button variant="go" size="xl" lights href="/api/v1/auth/login">
                                 Start playing, it’s free*
-                            </a>
+                            </Button>
                         )}
                     </div>
                     <p className="fine">
@@ -84,9 +87,9 @@ export function Home({ me }: { me: Me | null }) {
                             <span className="dim">No trades yet. You could be the first.</span>
                         )}
                         <span className="marquee-meta">
-                            <span className={`chip ${direction(ft?.change_percent)}`}>
+                            <Chip tone={direction(ft?.change_percent)}>
                                 {percent(ft?.change_percent)} today
-                            </span>
+                            </Chip>
                             <span className="dim num">{ft?.trade_count ?? 0} trades in the last 24h</span>
                         </span>
                     </button>
@@ -108,18 +111,18 @@ export function Home({ me }: { me: Me | null }) {
             </section>
 
             <section aria-labelledby="mk">
-                <div className="panel-head">
+                <PanelHead>
                     <h2 id="mk" className="sec-title">
                         Tables open now
                     </h2>
                     <span className="fine">Prices refresh every few seconds. Yours are not guaranteed.</span>
-                </div>
+                </PanelHead>
                 {markets.isError && <ErrorNote error={markets.error} />}
                 {markets.isSuccess && list.length === 0 && (
                     <Empty title="Nothing is open yet">The house hasn’t opened a market. Check back soon.</Empty>
                 )}
                 {list.length > 0 && (
-                    <div className="panel board scroll" style={{ padding: "0.5rem 0.9rem" }}>
+                    <Panel board className="scroll px-[0.9rem] py-[0.5rem]">
                         <table className="table rows book-board">
                             <thead>
                                 <tr>
@@ -157,20 +160,20 @@ export function Home({ me }: { me: Me | null }) {
                                                 {t ? `${money(t.quote_volume, 2)} ${m.quote_asset.symbol}` : "–"}
                                             </td>
                                             <td data-label="Status">
-                                                <span className={`chip ${m.status === "trading" ? "up" : "down"}`}>
+                                                <Chip tone={m.status === "trading" ? "up" : "down"}>
                                                     {m.status === "trading"
                                                         ? "Open"
                                                         : m.status === "cancel_only"
                                                           ? "Cancel only"
                                                           : "Halted"}
-                                                </span>
+                                                </Chip>
                                             </td>
                                         </tr>
                                     );
                                 })}
                             </tbody>
                         </table>
-                    </div>
+                    </Panel>
                 )}
             </section>
         </div>
