@@ -2,6 +2,7 @@
 // this is the only file to update. Types come from ts-rs.
 import { http } from "./client";
 import type { User } from "../types/User";
+import type { Leaderboard } from "../types/Leaderboard";
 import type { DailyReward } from "../types/DailyReward";
 import type { DailyRewardPayload } from "../types/DailyRewardPayload";
 import type { DailyStatus } from "../types/DailyStatus";
@@ -76,6 +77,7 @@ export const api = {
         orders: (userId: string, query: OrderQuery) =>
             http.get<OrderPage>(`/users/${seg(userId)}/orders${toQueryString(query)}`),
     },
+    leaderboard: () => http.get<Leaderboard>("/leaderboard"),
     rewards: {
         days: () => http.get<DailyReward[]>("/daily-rewards"),
         setDay: (day: number, payload: DailyRewardPayload) => http.put<DailyReward>(`/daily-rewards/${day}`, payload),
