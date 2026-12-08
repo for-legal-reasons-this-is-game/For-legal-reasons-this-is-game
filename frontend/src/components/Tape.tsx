@@ -12,7 +12,8 @@ export function Tape() {
         queries: list.map((m) => ({
             queryKey: ["markets", m.symbol, "ticker"],
             queryFn: () => api.markets.ticker(m.symbol),
-            refetchInterval: 5000,
+            // every page carries the tape, so it asks less often than the pages that show one market
+            refetchInterval: 15_000,
         })),
     });
     if (list.length === 0) return null;
@@ -35,8 +36,9 @@ export function Tape() {
     const copies = Math.max(1, Math.ceil(8 / list.length));
     const set = (prefix: string) => Array.from({ length: copies }, (_, c) => render(`${prefix}${c}`));
     return (
-        <div className="tape" aria-label="Market tape" role="region">
-            <div className="tape-track">
+        <div className="tape board" aria-label="Market tape" role="region">
+            {/* same speed however many markets there are */}
+            <div className="tape-track" style={{ animationDuration: `${list.length * copies * 5}s` }}>
                 <div className="tape-set">{set("a")}</div>
                 <div className="tape-set" aria-hidden="true">
                     {set("b")}

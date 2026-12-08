@@ -1,9 +1,9 @@
-/* The bet slip: paper, scalloped top edge, dashed tear lines. */
+/* The bet slip: paper, dashed tear lines (the perforation and guilloche are in index.css). */
 .ticket {
   display: grid; gap: 0.95rem; align-content: start; position: relative;
-  background: var(--paper-hi); border-radius: 0 0 var(--r-md) var(--r-md); border-top-width: 2px;
+  background: var(--paper-hi); border-radius: 0 0 var(--r-md) var(--r-md);
 }
-.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: 0.7rem; border-bottom: 2px dashed var(--ink); }
+.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .ticket-head h2 { font-family: var(--display); font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; }
 .ticket-head span { font-family: var(--mono); font-size: 0.7rem; font-weight: 700; color: var(--faint); }
 

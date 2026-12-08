@@ -91,10 +91,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; margin: 0; }
-body {
-  background: var(--paper);
-  position: relative;
-}
+/* body has no background of its own: it would paint over the rosette below (:root has the paper) */
 /* the banknote: a rosette of fine concentric lines, printed once behind everything */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -111,13 +108,14 @@ a { color: inherit; text-underline-offset: 0.18em; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 h1, h2, h3, p { margin: 0; }
-h1 { font-family: var(--display); font-weight: 800; letter-spacing: -0.05em; line-height: 1.05; text-wrap: balance; }
+h1 { font-family: var(--display); font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; text-wrap: balance; }
 table { border-collapse: collapse; width: 100%; }
 .num { font-variant-numeric: tabular-nums; }
 input, select { caret-color: var(--fg); accent-color: var(--ink); }
 
+/* ink on paper, lime on the board: both stand out against their own material */
 :focus-visible {
-  outline: 3px solid var(--amber);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
@@ -192,7 +190,7 @@ input, select { caret-color: var(--fg); accent-color: var(--ink); }
 
 main { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: clamp(1rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2.5rem) 4rem; min-width: 0; }
 .footer { background: var(--paper-lo); border-top: 2px solid var(--ink); padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 2.5rem; }
-.footer p { max-width: 88ch; }
+.footer p { max-width: 88ch; color: var(--ink-dim); }
 .footer p + p { margin-top: 0.6rem; }
 
 /* ---------- controls ---------- */
@@ -218,7 +216,7 @@ main { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: clamp(1
   border-radius: var(--r-sm); padding: 0.65rem 0.8rem; font-family: var(--mono); font-size: 0.92rem; font-variant-numeric: tabular-nums;
 }
 .input:hover { background: #fff; }
-.input:focus-visible { outline: 3px solid var(--amber); outline-offset: 1px; background: #fff; }
+.input:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; background: #fff; }
 .input::placeholder { color: var(--faint); }
 select.input { font-family: var(--body); font-weight: 600; }
 .input-wrap { position: relative; }
@@ -255,6 +253,21 @@ select.input { font-family: var(--body); font-weight: 600; }
 .table tbody tr.link { cursor: pointer; }
 .table tbody tr.link:hover td { background: var(--soft-hover); }
 .scroll { overflow-x: auto; position: relative; }
+.more { margin-top: 0.8rem; }
+.chevron { width: 0.7em; height: 0.7em; margin-right: 0.45em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* on a phone a wide table becomes one labelled block per row, so nothing hides off to the side */
+@media (max-width: 760px) {
+  .table.rows, .table.rows tbody { display: block; }
+  .table.rows thead { display: none; }
+  .table.rows tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1rem 1rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); }
+  .table.rows td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.6rem; padding: 0.15rem 0.2rem; border: 0; white-space: normal; text-align: left; }
+  .table.rows td[data-label]::before { content: attr(data-label); font-family: var(--body); font-size: 0.72rem; font-weight: 700; color: var(--faint); }
+  .table.rows td.wide { grid-column: 1 / -1; justify-content: flex-start; }
+  .table.rows td select { width: 100%; }
+  .table.rows .adm-form { width: 100%; }
+  .table.rows td.wide:empty { display: none; }
+}
 .scroll::-webkit-scrollbar { height: 8px; width: 8px; }
 .scroll::-webkit-scrollbar-thumb { background: var(--fg); border-radius: 4px; }
 
@@ -269,14 +282,14 @@ select.input { font-family: var(--body); font-weight: 600; }
 /* ---------- price reels (the one loud thing) ---------- */
 .reels {
   display: inline-flex; font-family: var(--mono); font-weight: 700; line-height: 1;
-  font-size: var(--step-4); letter-spacing: -0.04em; color: var(--led-text);
+  font-size: var(--step-4); letter-spacing: 0; color: var(--led-text);
   text-shadow: 0 0 0.28em color-mix(in srgb, currentColor 38%, transparent);
 }
-.reel { display: inline-block; height: 1em; overflow: hidden; width: 0.64em; text-align: center; position: relative; }
+.reel { display: inline-block; height: 1em; overflow: hidden; width: 1ch; text-align: center; position: relative; }
 .reel-strip { display: block; transition: transform 800ms cubic-bezier(0.16, 1, 0.3, 1); }
 .reel-strip span { display: block; height: 1em; }
 .reel-static { display: inline-block; height: 1em; }
-.reel-static.sep { width: 0.34em; text-align: center; }
+.reel-static.sep { width: 0.6ch; display: inline-flex; justify-content: center; }
 .reels-frame {
   position: relative; display: inline-block; padding: 0.12em 0.24em; border-radius: var(--r-md);
   background: var(--board-lo);
@@ -317,3 +330,15 @@ select.input { font-family: var(--body); font-weight: 600; }
 
 .stack { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
 h1.sec-title { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
+
+/* things you sign: a perforated top edge and a band of guilloche line work behind the heading */
+.ticket, .acct { position: relative; }
+.ticket::before, .acct::before {
+  content: ""; position: absolute; left: 6px; right: 6px; top: -2px; height: 9px; pointer-events: none;
+  /* half punches: page colour bites into the top border, and only the lower arc is inked */
+  background: radial-gradient(circle at 50% 0, var(--paper) 0 5px, var(--ink) 5.4px 6.8px, transparent 7.3px) top / 18px 9px repeat-x;
+}
+.ticket-head, .acct > header {
+  margin: -1.25rem -1.25rem 0; padding: 1.2rem 1.25rem 0.9rem; border-bottom: 2px dashed var(--ink);
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27120%27%20height%3D%2756%27%20fill%3D%27none%27%20stroke%3D%27%2308220f%27%20stroke-opacity%3D%27.17%27%20stroke-width%3D%27.7%27%3E%3Cpolyline%20points%3D%270%2C28.0%204%2C32.6%208%2C36.9%2012%2C40.9%2016%2C44.3%2020%2C47.1%2024%2C48.9%2028%2C49.9%2032%2C49.9%2036%2C48.9%2040%2C47.1%2044%2C44.3%2048%2C40.9%2052%2C36.9%2056%2C32.6%2060%2C28.0%2064%2C23.4%2068%2C19.1%2072%2C15.1%2076%2C11.7%2080%2C8.9%2084%2C7.1%2088%2C6.1%2092%2C6.1%2096%2C7.1%20100%2C8.9%20104%2C11.7%20108%2C15.1%20112%2C19.1%20116%2C23.4%20120%2C28.0%27/%3E%3Cpolyline%20points%3D%270%2C37.0%204%2C40.6%208%2C43.8%2012%2C46.2%2016%2C47.8%2020%2C48.6%2024%2C48.5%2028%2C47.5%2032%2C45.6%2036%2C42.9%2040%2C39.6%2044%2C35.8%2048%2C31.7%2052%2C27.4%2056%2C23.1%2060%2C19.0%2064%2C15.4%2068%2C12.2%2072%2C9.8%2076%2C8.2%2080%2C7.4%2084%2C7.5%2088%2C8.5%2092%2C10.4%2096%2C13.1%20100%2C16.4%20104%2C20.2%20108%2C24.3%20112%2C28.6%20116%2C32.9%20120%2C37.0%27/%3E%3Cpolyline%20points%3D%270%2C41.2%204%2C43.1%208%2C44.3%2012%2C44.8%2016%2C44.6%2020%2C43.7%2024%2C42.1%2028%2C39.8%2032%2C37.1%2036%2C33.9%2040%2C30.5%2044%2C27.0%2048%2C23.5%2052%2C20.2%2056%2C17.3%2060%2C14.8%2064%2C12.9%2068%2C11.7%2072%2C11.2%2076%2C11.4%2080%2C12.3%2084%2C13.9%2088%2C16.2%2092%2C18.9%2096%2C22.1%20100%2C25.5%20104%2C29.0%20108%2C32.5%20112%2C35.8%20116%2C38.7%20120%2C41.2%27/%3E%3Cpolyline%20points%3D%270%2C38.7%204%2C39.0%208%2C38.8%2012%2C38.1%2016%2C37.0%2020%2C35.5%2024%2C33.6%2028%2C31.6%2032%2C29.3%2036%2C27.0%2040%2C24.8%2044%2C22.6%2048%2C20.8%2052%2C19.2%2056%2C18.0%2060%2C17.3%2064%2C17.0%2068%2C17.2%2072%2C17.9%2076%2C19.0%2080%2C20.5%2084%2C22.4%2088%2C24.4%2092%2C26.7%2096%2C29.0%20100%2C31.2%20104%2C33.4%20108%2C35.2%20112%2C36.8%20116%2C38.0%20120%2C38.7%27/%3E%3Cpolyline%20points%3D%270%2C31.7%204%2C31.5%208%2C31.1%2012%2C30.5%2016%2C29.9%2020%2C29.1%2024%2C28.3%2028%2C27.5%2032%2C26.8%2036%2C26.0%2040%2C25.4%2044%2C24.9%2048%2C24.5%2052%2C24.3%2056%2C24.2%2060%2C24.3%2064%2C24.5%2068%2C24.9%2072%2C25.5%2076%2C26.1%2080%2C26.9%2084%2C27.7%2088%2C28.5%2092%2C29.2%2096%2C30.0%20100%2C30.6%20104%2C31.1%20108%2C31.5%20112%2C31.7%20116%2C31.8%20120%2C31.7%27/%3E%3Cpolyline%20points%3D%270%2C25.0%204%2C25.6%208%2C26.2%2012%2C27.0%2016%2C27.8%2020%2C28.6%2024%2C29.3%2028%2C30.1%2032%2C30.7%2036%2C31.2%2040%2C31.6%2044%2C31.8%2048%2C31.8%2052%2C31.7%2056%2C31.4%2060%2C31.0%2064%2C30.4%2068%2C29.8%2072%2C29.0%2076%2C28.2%2080%2C27.4%2084%2C26.7%2088%2C25.9%2092%2C25.3%2096%2C24.8%20100%2C24.4%20104%2C24.2%20108%2C24.2%20112%2C24.3%20116%2C24.6%20120%2C25.0%27/%3E%3Cpolyline%20points%3D%270%2C23.2%204%2C25.4%208%2C27.7%2012%2C30.0%2016%2C32.2%2020%2C34.2%2024%2C36.0%2028%2C37.4%2032%2C38.4%2036%2C38.9%2040%2C39.0%2044%2C38.6%2048%2C37.7%2052%2C36.4%2056%2C34.7%2060%2C32.8%2064%2C30.6%2068%2C28.3%2072%2C26.0%2076%2C23.8%2080%2C21.8%2084%2C20.0%2088%2C18.6%2092%2C17.6%2096%2C17.1%20100%2C17.0%20104%2C17.4%20108%2C18.3%20112%2C19.6%20116%2C21.3%20120%2C23.2%27/%3E%3C/svg%3E") center / 120px 56px;
+}

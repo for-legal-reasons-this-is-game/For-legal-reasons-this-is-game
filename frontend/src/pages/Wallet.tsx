@@ -123,7 +123,14 @@ function AccountSettings({ account }: { account: WalletAccount }) {
             )}
             {reopen.isSuccess && <span className="msg msg-ok">Account is open.</span>}
             {close.isSuccess && <span className="msg msg-ok">Account closed.</span>}
-            {err && <ErrorNote error={err} />}
+            {close.error?.status === 409 ? (
+                <div className="msg msg-error" role="alert">
+                    Cancel your open orders first. This account still has money held for them.{" "}
+                    <a href="#/orders">See your orders</a>.
+                </div>
+            ) : (
+                err && <ErrorNote error={err} />
+            )}
         </div>
     );
 }
@@ -146,7 +153,7 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
                 {account.account_status !== "active" && <span className="chip">{words(account.account_status)}</span>}
             </header>
             <p className="bal num">{pos.isError ? "–" : money(balance, Math.min(dec, 8))}</p>
-            <p className="fine num">
+            <p className="fine">
                 {pos.data && pending !== 0 ? `${pending > 0 ? "+" : "−"}${Math.abs(pending)} on the way. ` : ""}
                 Balances shown are on paper until an order fills.
             </p>
@@ -164,7 +171,7 @@ function AccountCard({ account, me }: { account: WalletAccount; me: Me }) {
     );
 }
 
-function OpenAccount({ me, owned, remember }: { me: Me; owned: string[]; remember: (id: string) => void }) {
+function OpenAccount({ me, owned }: { me: Me; owned: string[] }) {
     const qc = useQueryClient();
     const ledgers = useLedgers();
     const free = (ledgers.data ?? []).filter((l) => l.enabled && !owned.includes(l.symbol));
@@ -173,8 +180,7 @@ function OpenAccount({ me, owned, remember }: { me: Me; owned: string[]; remembe
     const chosen = symbol || free[0]?.symbol || "";
     const create = useMutation({
         mutationFn: () => api.users.createAccount(me.user_id, { name: name.trim() || `${chosen} wallet`, ledger_symbol: chosen }),
-        onSuccess: (a) => {
-            remember(a.account_id);
+        onSuccess: () => {
             setName("");
             void qc.invalidateQueries({ queryKey: ["accounts"] });
         },
@@ -211,48 +217,15 @@ function OpenAccount({ me, owned, remember }: { me: Me; owned: string[]; remembe
     );
 }
 
-function AddById({ me, remember }: { me: Me; remember: (id: string) => void }) {
-    const qc = useQueryClient();
-    const [id, setId] = useState("");
-    const [notMine, setNotMine] = useState(false);
-    const find = useMutation({
-        mutationFn: () => api.accounts.get(id.trim()),
-        onSuccess: (a) => {
-            setNotMine(a.account_user_id !== me.user_id);
-            if (a.account_user_id === me.user_id) {
-                remember(a.account_id);
-                setId("");
-                void qc.invalidateQueries({ queryKey: ["accounts"] });
-            }
-        },
-    });
-    return (
-        <form
-            className="addid"
-            onSubmit={(e) => {
-                e.preventDefault();
-                find.mutate();
-            }}>
-            <label className="field">
-                <span>Already have an account? Add it by ID</span>
-                <input className="input" value={id} onChange={(e) => setId(e.target.value)} placeholder="Account ID" />
-            </label>
-            <button className="btn" disabled={!id.trim() || find.isPending}>
-                Add
-            </button>
-            {notMine && <div className="msg msg-error">That account isn’t yours.</div>}
-            {find.isError && <ErrorNote error={find.error} overrides={{ 404: "No account with that ID.", 403: "That account isn’t yours." }} />}
-        </form>
-    );
-}
-
 export function Wallet({ me }: { me: Me }) {
-    const { accounts, remember, isPending } = useWalletAccounts(me.user_id);
+    const { accounts, isPending, error } = useWalletAccounts(me.user_id);
     const owned = accounts.map((a) => a.symbol).filter((s): s is string => !!s);
     return (
         <div className="stack">
             <h1 className="sec-title">Your wallet</h1>
-            {!isPending && accounts.length === 0 && (
+            {error && <ErrorNote error={error} />}
+            {isPending && <p className="dim">Counting your chips…</p>}
+            {!isPending && !error && accounts.length === 0 && (
                 <div className="panel">
                     <Empty title="You’re one account away from the action">
                         Open an account for each asset you want to hold, then ask the house to fund it.
@@ -263,9 +236,8 @@ export function Wallet({ me }: { me: Me }) {
                 {accounts.map((a) => (
                     <AccountCard key={a.account_id} account={a} me={me} />
                 ))}
-                <OpenAccount me={me} owned={owned} remember={remember} />
+                {!isPending && !error && <OpenAccount me={me} owned={owned} />}
             </div>
-            <AddById me={me} remember={remember} />
         </div>
     );
 }

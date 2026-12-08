@@ -72,12 +72,12 @@ function LedgerRow({ ledger }: { ledger: Ledger }) {
             <td>
                 <strong>{ledger.symbol}</strong>
             </td>
-            <td>{ledger.name}</td>
-            <td className="r">{ledger.decimals}</td>
-            <td>
+            <td data-label="Name">{ledger.name}</td>
+            <td data-label="Decimals" className="r">{ledger.decimals}</td>
+            <td data-label="Status">
                 <span className={`chip ${ledger.enabled ? "up" : "down"}`}>{ledger.enabled ? "Enabled" : "Disabled"}</span>
             </td>
-            <td className="r">
+            <td className="r wide">
                 <button className="btn" disabled={toggle.isPending} onClick={() => toggle.mutate()}>
                     {ledger.enabled ? "Disable" : "Enable"}
                 </button>
@@ -255,7 +255,7 @@ function MarketRow({ market }: { market: Market }) {
                         <strong>{market.symbol}</strong>
                     </a>
                 </td>
-                <td>
+                <td className="wide">
                     <select
                         className="input adm-select"
                         aria-label={`Status of ${market.symbol}`}
@@ -269,10 +269,10 @@ function MarketRow({ market }: { market: Market }) {
                         ))}
                     </select>
                 </td>
-                <td className="r">
+                <td data-label="Maker / taker (bps)" className="r">
                     {market.maker_fee_bps} / {market.taker_fee_bps}
                 </td>
-                <td className="r">
+                <td className="r wide">
                     <button className="btn btn-ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
                         {open ? "Close" : "Edit limits and fees"}
                     </button>
@@ -280,7 +280,7 @@ function MarketRow({ market }: { market: Market }) {
             </tr>
             {open && (
                 <tr>
-                    <td colSpan={4}>
+                    <td className="wide" colSpan={4}>
                         <form className="adm-form adm-edit" onSubmit={save}>
                             <div className="adm-row">
                                 <label className="field">
@@ -318,7 +318,7 @@ function MarketRow({ market }: { market: Market }) {
             )}
             {patch.isError && (
                 <tr>
-                    <td colSpan={4}>
+                    <td className="wide" colSpan={4}>
                         <ErrorNote error={patch.error} overrides={{ 400: "That change was refused. Check the values.", 404: "This market no longer exists." }} />
                     </td>
                 </tr>
@@ -334,7 +334,7 @@ function Users() {
     if (q.data.length === 0) return <Empty title="No players yet">Players appear after their first login.</Empty>;
     return (
         <div className="panel scroll">
-            <table className="table">
+            <table className="table rows">
                 <thead>
                     <tr>
                         <th>Name</th>
@@ -347,7 +347,7 @@ function Users() {
                             <td>
                                 <strong>{u.user_name}</strong>
                             </td>
-                            <td className="dim num">{u.user_id}</td>
+                            <td className="dim num wide">{u.user_id}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -371,7 +371,7 @@ export function Admin() {
                 {markets.isSuccess && markets.data.length === 0 && <Empty title="No markets yet">Add two assets, then open the first market below.</Empty>}
                 {markets.data && markets.data.length > 0 && (
                     <div className="panel scroll">
-                        <table className="table">
+                        <table className="table rows">
                             <thead>
                                 <tr>
                                     <th>Market</th>
@@ -400,7 +400,7 @@ export function Admin() {
                 {ledgers.isError && <ErrorNote error={ledgers.error} />}
                 {ledgers.data && ledgers.data.length > 0 && (
                     <div className="panel scroll">
-                        <table className="table">
+                        <table className="table rows">
                             <thead>
                                 <tr>
                                     <th>Symbol</th>

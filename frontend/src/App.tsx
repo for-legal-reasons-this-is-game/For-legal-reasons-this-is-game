@@ -86,8 +86,8 @@ function Shell({ me, path, children }: { me: Me | null; path: string; children: 
                     Past results do not predict future results, and neither do present ones.
                 </p>
                 <p className="fine">
-                    Fees are charged on every filled order, to the maker and to the taker, in basis
-                    points shown on each market. Orders can be cancelled until the moment they can’t.
+                    Fees are charged on every filled order, to the maker and to the taker, at the
+                    rates printed on each market’s bet slip. Orders can be cancelled until the moment they can’t.
                     Unrealized losses are not losses until you stop looking at them.
                 </p>
             </footer>

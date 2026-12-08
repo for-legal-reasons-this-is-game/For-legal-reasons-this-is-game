@@ -1,7 +1,7 @@
 .home { display: grid; gap: 3.5rem; grid-template-columns: minmax(0, 1fr); }
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; padding-block: 1rem; }
-.hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.1rem, 4.6vw, 4.2rem); line-height: 1.02; letter-spacing: -0.045em; max-width: 12ch; text-wrap: balance; }
-.hero h1 em { font-style: normal; background: var(--board); color: var(--lime); padding: 0 0.12em 0.04em; white-space: nowrap; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.1rem, 4.6vw, 4.2rem); line-height: 1.14; letter-spacing: -0.04em; max-width: 12ch; text-wrap: balance; }
+.hero h1 em { font-style: normal; background: var(--board); color: var(--lime); padding: 0 0.12em; white-space: nowrap; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .lede { margin: 1.3rem 0 2rem; color: var(--dim); font-size: var(--step-1); max-width: 40ch; line-height: 1.45; font-weight: 500; }
 .hero-cta { margin: 0 0 1.4rem 10px; }
 .hero .fine { max-width: 52ch; }

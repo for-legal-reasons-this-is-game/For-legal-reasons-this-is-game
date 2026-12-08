@@ -100,7 +100,7 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
     const cols = showMarket ? 9 : 8;
     return (
         <div className="scroll">
-            <table className="table">
+            <table className="table rows">
                 <thead>
                     <tr>
                         <th>Placed</th>
@@ -123,39 +123,42 @@ export function OrdersTable({ orders, userId, showMarket }: { orders: Order[]; u
                         return (
                             <Fragment key={o.order_id}>
                             <tr title={`Order ${shortId(o.order_id)}`}>
-                                <td className="dim">
+                                <td className="dim wide">
                                     <button
                                         className="btn btn-ghost"
                                         style={{ padding: 0, fontSize: "inherit", textDecoration: "none" }}
                                         aria-expanded={expanded === o.order_id}
                                         aria-label="Show fills"
                                         onClick={() => setExpanded(expanded === o.order_id ? null : o.order_id)}>
-                                        {expanded === o.order_id ? "▾" : "▸"} {dateTimeOf(o.created_at)}
+                                        <svg className="chevron" viewBox="0 0 10 10" aria-hidden="true">
+                                            <path d={expanded === o.order_id ? "M1.5 3.5 5 7l3.5-3.5" : "M3.5 1.5 7 5 3.5 8.5"} />
+                                        </svg>
+                                        {dateTimeOf(o.created_at)}
                                     </button>
                                 </td>
                                 {showMarket && (
-                                    <td>
+                                    <td data-label="Market">
                                         <a href={`#${marketPath(o.market)}`} onClick={(e) => { e.preventDefault(); go(marketPath(o.market)); }}>
                                             {o.market}
                                         </a>
                                     </td>
                                 )}
-                                <td className={o.side === "buy" ? "up" : "down"}>{o.side}</td>
-                                <td>{words(o.order_type)}</td>
-                                <td className="r">{size}</td>
-                                <td className="r">{o.limit_price ?? o.trigger_price ?? "market"}</td>
-                                <td className="r">{o.filled_base_quantity}</td>
-                                <td>
+                                <td data-label="Side" className={o.side === "buy" ? "up" : "down"}>{o.side}</td>
+                                <td data-label="Type">{words(o.order_type)}</td>
+                                <td data-label="Size" className="r">{size}</td>
+                                <td data-label="Price" className="r">{o.limit_price ?? o.trigger_price ?? "market"}</td>
+                                <td data-label="Filled" className="r">{o.filled_base_quantity}</td>
+                                <td data-label="Status">
                                     <span className={`chip ${st.tone}`}>{st.label}</span>
                                     {o.reject_reason && <span className="fine"> {words(o.reject_reason)}</span>}
                                 </td>
-                                <td className="r">
+                                <td className="r wide">
                                     <CancelCell order={o} userId={userId} />
                                 </td>
                             </tr>
                             {expanded === o.order_id && (
                                 <tr>
-                                    <td colSpan={cols}>
+                                    <td className="wide" colSpan={cols}>
                                         <Fills orderId={o.order_id} />
                                     </td>
                                 </tr>

@@ -103,12 +103,15 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
         },
         onError: (e) => {
             setDone(null);
+            // A 4xx is a final answer, and a refused order keeps its key: the next try needs a new one.
+            // After a network or server error the key stays, so the order can't be placed twice.
+            if (e.kind === "http" && e.status < 500) keyRef.current = uuidv7();
             setProblem(
                 errorMessage(e, {
                     400: `The order was refused. Check the size against the minimum (${market.min_base_quantity} ${market.base_asset.symbol}), the step (${market.quantity_step}) and the price step (${market.price_step}).`,
                     403: "This order isn’t allowed for this account.",
                     404: "This market or account no longer exists.",
-                    409: "That order key was already used for a different order. Try again.",
+                    409: "The order was refused. Check that you have enough funds and that the account and market are open.",
                     422: "Some of the fields are missing or malformed.",
                 }),
             );
@@ -252,7 +255,7 @@ export function Ticket({ market, me, lastPrice }: { market: Market; me: Me; last
                     <a href="#/wallet">Open them in your wallet</a>.
                 </div>
             ) : (
-                <p className="fine num">
+                <p className="fine">
                     In your wallet: {money(quoteBal, market.quote_asset.decimals > 4 ? 4 : market.quote_asset.decimals)} {market.quote_asset.symbol} ·{" "}
                     {money(baseBal, 4)} {market.base_asset.symbol}
                 </p>

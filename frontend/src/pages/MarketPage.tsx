@@ -6,9 +6,11 @@ import { Chart } from "../components/Chart";
 import { Reels } from "../components/Reels";
 import { Ticket } from "../components/Ticket";
 import { OrdersTable } from "../components/OrdersTable";
+import { OrderBook } from "../components/OrderBook";
+import { MyTrades } from "../components/MyTrades";
 import { Empty, ErrorNote } from "../components/Note";
 import { useLiveTrades } from "../lib/liveTrades";
-import { direction, groupInt, money, percent, timeOf, trimDecimals } from "../lib/format";
+import { direction, money, percent, timeOf, trimDecimals } from "../lib/format";
 import "./MarketPage.css";
 
 export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
@@ -53,7 +55,7 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                     </p>
                 </div>
                 <div className="mp-price">
-                    {last ? <Reels value={groupInt(trimDecimals(last, dec))} /> : <span className="dim">No trades yet</span>}
+                    {last ? <Reels value={money(last, dec)} /> : <span className="dim">No trades yet</span>}
                     <span className={`chip ${direction(t?.change_percent)}`}>{percent(t?.change_percent)} today</span>
                 </div>
                 <dl className="mp-stats">
@@ -105,6 +107,13 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                         </div>
                     )}
                 </aside>
+
+                <section className="panel board mp-book" aria-label="Order book">
+                    <div className="panel-head">
+                        <h2>Order book</h2>
+                    </div>
+                    <OrderBook market={m} />
+                </section>
 
                 <section className="panel board mp-trades" aria-label="Recent trades">
                     <div className="panel-head">
@@ -164,6 +173,15 @@ export function MarketPage({ symbol, me }: { symbol: string; me: Me | null }) {
                         {myOrders.isSuccess && myOrders.data.items.length > 0 && (
                             <OrdersTable orders={myOrders.data.items} userId={me.user_id} showMarket={false} />
                         )}
+                    </section>
+                )}
+
+                {me && (
+                    <section className="panel mp-open" aria-label="Your trades">
+                        <div className="panel-head">
+                            <h2>Your trades</h2>
+                        </div>
+                        <MyTrades userId={me.user_id} market={m.symbol} />
                     </section>
                 )}
             </div>

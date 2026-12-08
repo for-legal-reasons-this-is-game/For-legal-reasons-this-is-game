@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { Me } from "../types/Me";
 import type { OrderStatusFilter } from "../types/OrderStatusFilter";
 import { OrdersTable } from "../components/OrdersTable";
+import { MyTrades } from "../components/MyTrades";
 import { Empty, ErrorNote } from "../components/Note";
 import { words } from "../lib/format";
 
@@ -61,6 +62,10 @@ export function Orders({ me }: { me: Me }) {
                         Older
                     </button>
                 </div>
+            </div>
+            <h2 className="sec-title">Your trades</h2>
+            <div className="panel">
+                <MyTrades userId={me.user_id} />
             </div>
         </div>
     );

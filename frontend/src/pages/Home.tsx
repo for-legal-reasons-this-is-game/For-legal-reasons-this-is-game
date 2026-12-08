@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { Me } from "../types/Me";
 import { Reels } from "../components/Reels";
 import { ErrorNote, Empty } from "../components/Note";
-import { direction, groupInt, money, percent, trimDecimals } from "../lib/format";
+import { direction, money, percent } from "../lib/format";
 import { go, marketPath } from "../lib/router";
 import "./Home.css";
 
@@ -56,9 +56,11 @@ export function Home({ me }: { me: Me | null }) {
 
                 {fm && (
                     <button className="marquee board" onClick={() => go(marketPath(fm.symbol))} aria-label={`Open ${fm.symbol}`}>
-                        <span className="marquee-name">{fm.symbol} is moving right now</span>
+                        <span className="marquee-name">
+                            {fm.symbol} {direction(ft?.change_percent) === "flat" ? "is waiting for you" : "is moving right now"}
+                        </span>
                         {ft?.last_price ? (
-                            <Reels value={groupInt(trimDecimals(ft.last_price, fm.price_decimals))} />
+                            <Reels value={money(ft.last_price, fm.price_decimals)} />
                         ) : (
                             <span className="dim">No trades yet. You could be the first.</span>
                         )}
@@ -85,7 +87,7 @@ export function Home({ me }: { me: Me | null }) {
                 )}
                 {list.length > 0 && (
                     <div className="panel board scroll" style={{ padding: "0.5rem 0.9rem" }}>
-                        <table className="table">
+                        <table className="table rows">
                             <thead>
                                 <tr>
                                     <th>Market</th>
@@ -107,14 +109,14 @@ export function Home({ me }: { me: Me | null }) {
                                                     {m.symbol}
                                                 </a>
                                             </td>
-                                            <td className="r">{money(t?.last_price, m.price_decimals)}</td>
-                                            <td className={`r ${direction(t?.change_percent)}`}>{percent(t?.change_percent)}</td>
-                                            <td className="r">{money(t?.high, m.price_decimals)}</td>
-                                            <td className="r">{money(t?.low, m.price_decimals)}</td>
-                                            <td className="r">
+                                            <td data-label="Last price" className="r">{money(t?.last_price, m.price_decimals)}</td>
+                                            <td data-label="24h change" className={`r ${direction(t?.change_percent)}`}>{percent(t?.change_percent)}</td>
+                                            <td data-label="24h high" className="r">{money(t?.high, m.price_decimals)}</td>
+                                            <td data-label="24h low" className="r">{money(t?.low, m.price_decimals)}</td>
+                                            <td data-label="24h volume" className="r wide">
                                                 {t ? `${money(t.quote_volume, 2)} ${m.quote_asset.symbol}` : "–"}
                                             </td>
-                                            <td>
+                                            <td data-label="Status">
                                                 <span className={`chip ${m.status === "trading" ? "up" : "down"}`}>
                                                     {m.status === "trading"
                                                         ? "Open"
