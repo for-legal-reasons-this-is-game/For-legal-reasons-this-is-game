@@ -277,16 +277,17 @@ impl Engine {
         let placed = market.place(&mut self.changes, order)?;
         let fee_account = market.fee_account();
 
-        let events = self.place_events(&symbol, &new_order, &placed.fills, fee_account);
+        let events = self.place_events(&symbol, &new_order, &placed, fee_account);
         Ok((placed, events))
     }
 
-    /// NEW for the order, then the events of each match in the order they happend
+    /// NEW for the order, then the events of each match in the order they happend, and
+    /// CANCELLED last if it was stopped from trading with its own holder
     fn place_events(
         &mut self,
         symbol: &str,
         new_order: &RestingOrder,
-        fills: &[Fill],
+        placed: &Placed,
         fee_account: Id,
     ) -> Vec<EventItem> {
         let mut bodies = vec![Body::ExecutionReport(execution_report(
@@ -294,8 +295,13 @@ impl Engine {
             ExecType::New,
             None,
         ))];
-        for fill in fills {
+        for fill in &placed.fills {
             bodies.extend(fill_events(fill, fee_account));
+        }
+        if let Some(order) = &placed.self_trade {
+            let mut report = execution_report(order, ExecType::Cancelled, None);
+            report.set_cancel_reason(proto::CancelReason::SelfTrade);
+            bodies.push(Body::ExecutionReport(report));
         }
         self.set_unique_sequence(symbol, bodies)
     }
@@ -425,6 +431,9 @@ fn accept_place_order(command_id: CommandId, placed: &Placed) -> PlaceOrderRespo
         ..Default::default()
     };
     response.set_status(order_status(placed.status));
+    if placed.self_trade.is_some() {
+        response.set_cancel_reason(proto::CancelReason::SelfTrade);
+    }
     response
 }
 

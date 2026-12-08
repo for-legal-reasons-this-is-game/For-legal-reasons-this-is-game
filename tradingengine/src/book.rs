@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::ops::Bound;
 
 use crate::error::{EngineError, Result};
 use crate::ids::OrderId;
@@ -29,6 +30,8 @@ pub struct Fill {
 pub struct Execution {
     fills: Vec<Fill>, // all the resting orders that were filled because of the new order
     resting: Option<OrderId>, // the remainder of the new order NONE if it was filled
+    // the new order, cancelled, when it ran into its own holder's order
+    self_trade: Option<RestingOrder>,
 }
 
 impl Execution {
@@ -38,6 +41,11 @@ impl Execution {
 
     pub const fn resting_order_id(&self) -> Option<OrderId> {
         self.resting
+    }
+
+    /// The incoming order as it ended, if it was cancelled to not trade with its own holder.
+    pub const fn self_trade(&self) -> Option<&RestingOrder> {
+        self.self_trade.as_ref()
     }
 
     pub fn total_filled_quantity(&self) -> Result<BaseQuantity> {
@@ -73,9 +81,16 @@ impl Book {
             return Err(EngineError::DuplicateOrderId);
         }
 
-        let fills = self.match_incoming(&mut order, scale)?;
+        let (fills, skipped) = self.match_incoming(&mut order, scale)?;
 
-        let resting = if order.qty_remaining().is_zero() {
+        // what was skipped never rests: it would sit in the book crossed with the holder's
+        // own order, so whatever is left is cancelled
+        let mut self_trade = None;
+        let resting = if !skipped.is_zero() {
+            order.cancel()?;
+            self_trade = Some(order);
+            None
+        } else if order.qty_remaining().is_zero() {
             None
         } else {
             let side = order.side();
@@ -88,7 +103,11 @@ impl Book {
             Some(id)
         };
 
-        Ok(Execution { fills, resting })
+        Ok(Execution {
+            fills,
+            resting,
+            self_trade,
+        })
     }
 
     /// Orders must come in their queue order within each price level, front first.
@@ -117,12 +136,13 @@ impl Book {
 
     /// Tries to match the incoming order against the other side of the book.
     ///
-    /// Returns the [`Fill`]s it matched.
+    /// Returns the [`Fill`]s it matched, and how much it skipped because the order in the way
+    /// belongs to the same holder. Those resting orders stay as they are.
     fn match_incoming(
         &mut self,
         incoming: &mut RestingOrder,
         scale: QuoteScale,
-    ) -> Result<Vec<Fill>> {
+    ) -> Result<(Vec<Fill>, BaseQuantity)> {
         let taker_side = incoming.side();
         let limit = incoming.price();
 
@@ -133,11 +153,22 @@ impl Book {
         let orders = &mut self.all_orders;
 
         let mut fills = Vec::new();
+        let mut skipped = BaseQuantity::ZERO;
+        // a level can stay behind with the holder's own orders, so go price by price
+        let mut visited: Option<Price> = None;
 
-        while !incoming.qty_remaining().is_zero() {
-            let best = match taker_side {
-                Side::Buy => opposite_side.keys().next().copied(),
-                Side::Sell => opposite_side.keys().next_back().copied(),
+        while incoming.qty_remaining() > skipped {
+            let best = match (taker_side, visited) {
+                (Side::Buy, None) => opposite_side.keys().next().copied(),
+                (Side::Buy, Some(last)) => opposite_side
+                    .range((Bound::Excluded(last), Bound::Unbounded))
+                    .next()
+                    .map(|(price, _)| *price),
+                (Side::Sell, None) => opposite_side.keys().next_back().copied(),
+                (Side::Sell, Some(last)) => opposite_side
+                    .range(..last)
+                    .next_back()
+                    .map(|(price, _)| *price),
             };
             let Some(price) = best else {
                 break;
@@ -155,13 +186,24 @@ impl Book {
                 break;
             };
 
-            while !incoming.qty_remaining().is_zero() {
-                let Some(maker) = level.front_mut() else {
+            visited = Some(price);
+            // the orders before this position are the holder's own
+            let mut position = 0;
+
+            while incoming.qty_remaining() > skipped {
+                let Some(maker) = level.get_mut(position) else {
                     break;
                 };
 
+                let wanted = incoming.qty_remaining().checked_sub(skipped)?;
+                let quantity = wanted.min(maker.qty_remaining());
+                if maker.user_id() == incoming.user_id() {
+                    skipped = skipped.checked_add(quantity)?;
+                    position += 1;
+                    continue;
+                }
+
                 let maker_id = maker.id();
-                let quantity = incoming.qty_remaining().min(maker.qty_remaining());
                 let quote = scale.quote_for(price, quantity)?;
 
                 maker.fill(quantity, quote)?;
@@ -179,7 +221,7 @@ impl Book {
                 });
 
                 if exhausted {
-                    level.pop_front();
+                    level.remove(position);
                     orders.remove(&maker_id);
                 }
             }
@@ -189,7 +231,7 @@ impl Book {
             }
         }
 
-        Ok(fills)
+        Ok((fills, skipped))
     }
 
     pub fn remove(&mut self, id: OrderId) -> Result<RestingOrder> {
@@ -249,6 +291,7 @@ impl Book {
             return Ok(Execution {
                 fills: Vec::new(),
                 resting: Some(id),
+                self_trade: None,
             });
         }
 
