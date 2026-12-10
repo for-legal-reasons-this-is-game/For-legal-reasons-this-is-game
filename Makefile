@@ -6,6 +6,10 @@
 #    make clean       put it down AND delete the cluster: every database is wiped
 #    make reset       clean, then up again on a fresh cluster
 #
+#    make bench-up    start the benchmark dashboard (Bencher) at http://localhost:3000
+#    make bench       run the trading engine's benchmarks and send the results to it
+#    make bench-down  stop the dashboard, keep its results
+#
 #  The site is served at https://localhost:8443 (Keycloak at keycloak.localhost).
 # =============================================================================
 SEED_STATE := $(HOME)/.cache/transcendence-seed.json
@@ -15,7 +19,7 @@ DEPLOYMENTS := backend consumer router frontend
 
 .DEFAULT_GOAL := up
 .PHONY: up down re clean fclean reset build redeploy logs ps seed demo \
-        compile_tradingengine compile_backend compile_all
+        compile_tradingengine compile_backend compile_all bench-up bench bench-down
 
 # --- stack -------------------------------------------------------------------
 
@@ -79,3 +83,16 @@ compile_backend:
 	cd backend && nix develop -c cargo build
 
 compile_all: compile_backend compile_tradingengine
+
+# --- benchmarks --------------------------------------------------------------
+# See tradingengine/bench/bencher.sh. `make bench BENCHES=e2e` runs only some of them
+# (engine, components, e2e), and `make bench BENCH_ARGS=--quick` runs them faster, rougher.
+
+bench-up:
+	sh tradingengine/bench/bencher.sh up
+
+bench:
+	BENCH_ARGS="$(BENCH_ARGS)" sh tradingengine/bench/bencher.sh run $(BENCHES)
+
+bench-down:
+	sh tradingengine/bench/bencher.sh down

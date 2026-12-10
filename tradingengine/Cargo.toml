@@ -22,3 +22,18 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+[[bench]]
+name = "engine"
+harness = false
+
+[[bench]]
+name = "e2e"
+harness = false
+
+[[bench]]
+name = "components"
+harness = false

@@ -53,7 +53,7 @@ impl State {
     /// Saves what the last command changed. Without a store the changes are dropped, so
     /// they don't pile up.
     pub async fn save_engine_changes(&mut self) {
-        let changes = std::mem::take(&mut self.engine.changes);
+        let changes = self.engine.take_changes();
         let Some(store) = &mut self.store else { return };
         if changes.is_empty() {
             // a cache hit or a rejected SetMarket changes nothing
@@ -204,6 +204,13 @@ impl Engine {
                 Ok(())
             }
         }
+    }
+
+    /// What the commands since the last call changed, see [`Change`]. The engine keeps
+    /// them until they are taken, so whoever runs commands without a [`State`] (a
+    /// benchmark, for example) must take them, or they pile up.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
     }
 
     pub fn markets(&self) -> &HashMap<String, MarketInfo> {
