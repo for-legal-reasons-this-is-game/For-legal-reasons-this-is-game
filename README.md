@@ -386,7 +386,7 @@ Four of the listed mechanics, all stored in Postgres and paid through TigerBeetl
 
 **mchoma (Michal Choma)**
 - Kubernetes manifests for Postgres, Redis and the backend; backend HPA; TigerBeetle StatefulSet; first version of the router; secret management setup.
-- Challenges: My main challenga was to go from low level C wher we see each bit how it works and moving to high level abstractions. It took time to get used to accepting promice that I can't uderstand but to trust this new abstraction which I can relly on. Also it is really demotivaint when you spend more than 2 months learning technology and the pull request is 4 different files with liek 200 lines of configuration. But those 200 lines gave the project same amount of structure than all of the rust code writen
+- Challenges: My main challenge was going from low-level C, where we can see how every bit works, to high-level abstractions. It took time to get used to accepting promises I couldn't fully understand, and to trust a new abstraction that I can rely on. It is also really demotivating when you spend more than two months learning a technology and the pull request ends up being four files with around 200 lines of configuration. But those 200 lines gave the project as much structure as all of the Rust code written.
 
 **alvcampo (Alvaro Campos)**
 - Backend API, order lifecycle and holds, settlement consumer, Keycloak login and permissions, live trades, gamification backend, Protobuf contracts, Infisical integration, `make`/seed/demo scripts, CI, and frontend work with jel-ghna.
