@@ -1,0 +1,14 @@
+@layer components {
+.lights { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+/* each bulb is a zero-length dash with round ends: the stroke width is the bulb's size */
+.lights rect { fill: none; stroke: var(--amber); stroke-width: 5.5px; stroke-linecap: round; }
+.lights-blink { animation: lights-blink 900ms steps(1) infinite; }
+.lights-late { animation-delay: -450ms; }
+.lights-chase { animation: lights-chase 700ms linear infinite; }
+@keyframes lights-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.18; } }
+@keyframes lights-chase { to { stroke-dashoffset: -1; } }
+@media (prefers-reduced-motion: reduce) {
+  .lights rect { animation: none; }
+  .lights-late { opacity: 0.35; }
+}
+}
