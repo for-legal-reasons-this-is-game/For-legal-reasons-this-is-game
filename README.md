@@ -408,8 +408,6 @@ Four of the listed mechanics, all stored in Postgres and paid through TigerBeetl
 - **Only GTC limit orders work.** The REST API also accepts market, stop and GTD/IOC/FOK orders, but the engine rejects them. Use the web app, which only offers limit orders.
 - **No modify.** An order can be cancelled, not changed.
 - **No fees are charged.** Markets carry maker and taker rates and a buy reserves room for them, but the engine reports every fee as 0. The reserve is returned when the order ends.
-- The router answers "queued" right away, so a rejection by the engine never reaches the backend: the order stays without a status and its money stays on hold.
-- TigerBeetle runs with `--development` (smaller request size), which is fine locally but not tuned for production.
 
 ---
 
