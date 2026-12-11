@@ -1,6 +1,6 @@
 //! What each role may do on the real API, checked against a running backend: anonymous callers
 //! get 401, users only touch their own data, admins manage ledgers and markets but cannot act for
-//! a user. Needs the whole stack (see `scripts/integration-test.sh`): it calls the server at
+//! a user. Needs the whole stack (as in `.github/workflows/k8s_integration.yaml`): it calls the server at
 //! `BACKEND_URL` and shares its Redis (`REDIS_URL`) to mint sessions, and uses `DATABASE_URL` to
 //! seed rows.
 

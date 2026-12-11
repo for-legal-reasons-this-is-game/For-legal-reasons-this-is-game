@@ -1,6 +1,6 @@
 //! Integration tests for the event consumer, against a real Postgres (and TigerBeetle).
-//! Run them through `scripts/integration-test.sh`, or point `DATABASE_URL` / `TB_*` at a
-//! throwaway stack. Every test seeds its own ledgers, users and orders with fresh ids.
+//! Point `DATABASE_URL` / `TB_*` at a throwaway stack (see consumer/GROUND_TRUTH.md, "Running
+//! it"). Every test seeds its own ledgers, users and orders with fresh ids.
 
 mod common;
 

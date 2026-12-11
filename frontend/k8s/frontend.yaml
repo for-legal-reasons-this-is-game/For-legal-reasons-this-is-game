@@ -6,8 +6,8 @@ metadata:
   name: frontend-nginx
   namespace: transcendence
 data:
-  # Replaces /etc/nginx/conf.d/server.conf of the image (frontend/server.conf, written for
-  # compose). Here the backend's name always resolves (a Service has an address before it has
+  # Replaces /etc/nginx/conf.d/server.conf of the image (frontend/server.conf, which uses
+  # Docker's DNS). Here the backend's name always resolves (a Service has an address before it has
   # pods), so nginx can look it up at start, with the cluster's DNS, and needs no resolver.
   server.conf: |
     map $http_upgrade $connection_upgrade {

@@ -5,7 +5,7 @@
 # same way; the workflow narrows TB_HOSTS down to this one node.
 #
 # Keep the image tag in step with the cn-tigerbeetle client version (see the
-# note in backend/scripts/integration-test.sh): a client/server mismatch fails
+# note in .github/workflows/ci.yaml): a client/server mismatch fails
 # the handshake with "client release too low/high".
 apiVersion: v1
 kind: Namespace

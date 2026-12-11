@@ -18,7 +18,7 @@ use tonic::{Response, Status};
 
 use crate::engine::EVENT_HISTORY_CAPACITY;
 
-/// the consumer pings every 20s and waits 10s for the answer (`proto/devops.md`).
+/// the consumer pings every 20s and waits 10s for the answer (`backend/src/consumer/mod.rs`).
 /// the engine does the same so a dead connection is noticed from both sides
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
