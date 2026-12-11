@@ -395,7 +395,8 @@ Four of the listed mechanics, all stored in Postgres and paid through TigerBeetl
 
 **jel-ghna (Yousef Elghanam)**
 - Frontend: pages, components, design system; work on the trading engine, backend and CI.
-- Challenges: *(to fill in)*
+- Challenges: 
+  Scaling the trading engine service to contain more than one market, each handled in a separate thread is a challenge I still haven't tackled yet, because we need to evaluate the project soon; Adapting to the team needs from me, by switching from working on the frontend to the backend (including reading, reviewing, understanding and improving/upgrading a codebase that was new to me) and dropping the implementation of a multithreaded trading engine was the challenge that I did not know I could handle as well as I did.
 
 **megardes (Mehras Meydani)**
 - Trading engine: order book, matching, order types, tests.
