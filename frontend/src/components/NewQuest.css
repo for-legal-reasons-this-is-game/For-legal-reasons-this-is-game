@@ -9,16 +9,8 @@
 @keyframes nq-in { from { transform: translateX(-120%) rotate(-12deg); } }
 @keyframes nq-shake { 20% { transform: rotate(-3deg); } 45% { transform: rotate(2.5deg); } 70% { transform: rotate(-1.5deg); } }
 
-/* marquee bulbs round the card */
-.nq::before {
-  content: ""; position: absolute; inset: 0.3rem; pointer-events: none;
-  --bulb: radial-gradient(circle, var(--amber) 0 0.19rem, transparent 0.22rem);
-  background:
-    var(--bulb) 0 0 / 1.2rem 0.5rem repeat-x, var(--bulb) 0 100% / 1.2rem 0.5rem repeat-x,
-    var(--bulb) 0 0 / 0.5rem 1.2rem repeat-y, var(--bulb) 100% 0 / 0.5rem 1.2rem repeat-y;
-  animation: nq-chase 600ms linear infinite;
-}
-@keyframes nq-chase { to { background-position: 1.2rem 0, -1.2rem 100%, 0 -1.2rem, 100% 1.2rem; } }
+/* marquee bulbs (ui/Lights) */
+.nq-bulbs rect { stroke-width: 0.38rem; animation-duration: 600ms; }
 
 .nq-head { display: flex; align-items: center; gap: 0.7rem; }
 .nq-head h2 { flex: 1; font-family: var(--display); font-weight: 800; font-size: 1.55rem; letter-spacing: -0.03em; line-height: 1.1; color: var(--lime); }
@@ -49,7 +41,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nq, .nq::before, .nq-coin, .nq-deal b, .nq-fuse { animation: none; }
+  .nq, .nq-coin, .nq-deal b, .nq-fuse { animation: none; }
   .nq-burst { display: none; }
 }
 }

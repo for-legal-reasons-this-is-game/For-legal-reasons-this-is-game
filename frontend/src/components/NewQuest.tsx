@@ -4,6 +4,7 @@ import type { UserQuest } from "../types/UserQuest";
 import { ChipFace } from "./Chips";
 import "./NewQuest.css";
 import { Button } from "../ui/Button";
+import { Lights } from "../ui/Lights";
 import { Icon } from "../ui/Icon";
 
 const SHOW_MS = 12_000;
@@ -46,6 +47,7 @@ function Alert({ quest, onClose }: { quest: UserQuest; onClose: () => void }) {
                 {wallet ? "Go to your wallet" : "Go get it"}
             </Button>
             <span className="nq-fuse" aria-hidden="true" style={{ animationDuration: `${SHOW_MS}ms` }} />
+            <Lights out={-0.55} every={1.2} chase className="nq-bulbs" />
         </aside>
     );
 }

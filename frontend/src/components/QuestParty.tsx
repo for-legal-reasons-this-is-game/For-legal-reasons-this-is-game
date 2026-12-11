@@ -6,6 +6,7 @@ import type { UserQuest } from "../types/UserQuest";
 import { ChipFace } from "./Chips";
 import "./QuestParty.css";
 import { Button } from "../ui/Button";
+import { Lights } from "../ui/Lights";
 import { Message } from "../ui/Message";
 
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -67,6 +68,7 @@ function Jackpot({ userId, quest, onClose }: { userId: string; quest: UserQuest;
 
     return (
         <dialog ref={dialog} className="quest-jackpot board" aria-labelledby="jackpot-h" onCancel={onClose}>
+            <Lights out={-1} every={2} chase className="jp-bulbs" />
             <div className="jp-lights" aria-hidden="true">
                 <i />
                 <i />

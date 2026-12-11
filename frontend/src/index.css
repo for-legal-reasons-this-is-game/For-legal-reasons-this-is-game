@@ -326,22 +326,10 @@ select.input { font-family: var(--body); font-weight: 600; }
 .reels.down { color: var(--alarm); }
 
 /* ---------- chase lights on the one big button ---------- */
-.bulbs { position: relative; isolation: isolate; }
-.bulbs::before, .bulbs::after {
-  content: ""; position: absolute; inset: -10px; padding: 10px; border-radius: calc(var(--r-md) + 10px);
-  z-index: -1; pointer-events: none;
-  background: radial-gradient(circle, var(--amber) 2.6px, transparent 3.2px) 0 0 / 16px 16px;
-  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: bulb 900ms steps(1) infinite;
-}
-.bulbs::after { background-position: 8px 8px; animation-delay: -450ms; }
-@keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: 0.18; } }
-.bulbs:disabled::before, .bulbs:disabled::after { display: none; }
+.bulbs { position: relative; } /* the bulbs themselves are ui/Lights */
+.bulbs:focus-visible { outline-width: 2px; outline-offset: 1px; } /* the focus ring stays inside the bulbs */
 
 @media (prefers-reduced-motion: reduce) {
-  .bulbs::before, .bulbs::after { animation: none; }
-  .bulbs::after { opacity: 0.35; }
   .reel-strip { transition: none; }
   .tape-track { animation: none; }
   .tape { overflow-x: auto; }
