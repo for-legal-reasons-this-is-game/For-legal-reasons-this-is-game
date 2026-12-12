@@ -1,595 +1,220 @@
-# Coding against the trading contract
+# The trading contract
 
-This guide describes what the backend and the trading engine must each do to
-implement the gRPC contract in `proto/`. It covers order placement, the event
-stream, settlement, reservations, engine crashes and restarts, and
-the tests that each component needs.
+How the backend, router, trading engine and consumer use the gRPC contract in
+`proto/`. This describes what the code does today. Things the `.proto` files
+define but nobody implements are listed under [Not implemented](#not-implemented).
 
-The backend design that this guide assumes is described in `TB_DESIGN.md`:
-TigerBeetle stores and enforces all money movements, each order has its own
-TigerBeetle *hold account*, and Postgres stores history and configuration.
+## Who talks to whom
 
-## Core rule
+```
+backend ──gRPC TradingEngine──► router ──Redis list──► engine ──gRPC EventConsumer──► consumer
+```
 
-The backend makes decisions only from data it writes itself and from the
-message it's currently processing:
+| Component | Code | Owns |
+|---|---|---|
+| Backend | `backend/` | Validation, market rules, reservations, refunds of orders refused before the engine. |
+| Router | `trading_engine_router/` | Queueing commands per market and asking for an engine. |
+| Engine | `tradingengine/` | The order book, matching and order state of one market. |
+| Consumer | `backend/src/consumer/` | Settling trades and recording order state. |
 
-- **Allowed:** the backend's own configuration, its `orders` table, the
-  open-orders map, the clock, and the current message.
-- **Not allowed:** anything the backend learned by reading the engine's streams,
-  such as the order book or past trades.
+The engine never touches money. The backend never decides matching outcomes. The
+backend makes decisions only from data it writes itself, never from the engine's
+event stream.
 
-The order book and the trades that the backend receives from the engine are for
-display only.
+## Rules for every component
 
-## Responsibilities
-
-| Component | Owns |
-|---|---|
-| Backend | Money, reservations, settlement, market configuration, minimums, steps, and market status. |
-| Engine | The order book, matching, order state, fee amounts per fill, and order expiry. |
-
-The engine never touches money. The backend never decides matching outcomes.
-
-### Topology
-
-- The engine runs as several instances. One instance owns at most 8 markets,
-  and every market is owned by exactly one instance. Each instance has a stable
-  identity, for example the name of a `StatefulSet` pod, and it keeps its state
-  in Redis under that identity. At most one process may run for an instance at
-  any time, including during rolling updates. Two processes writing the same
-  Redis state corrupt it.
-- The backend never talks to an engine directly. It talks to the router, which
-  holds the map of markets to instances and the address of each instance.
-- Commands go to the router, which forwards each one to the instance that owns
-  its market. The router handles commands only; it is not in the event path.
-- The event consumer is a single service that **listens**. Each engine instance
-  dials it and calls `EventConsumer.PublishEvents` (`proto/consumer.proto`): one
-  long-lived client-streaming call per instance, on which the instance sends its
-  `EventItem`s. Items from different instances interleave in no fixed order;
-  items from one instance keep the order the engine sent them in. The engine is
-  the client because the consumer is the one stable address; engine pods come
-  and go. The consumer never connects to an engine.
-- Every time an instance connects, it sends its whole retained history first,
-  then live events. If the stream drops, the instance reconnects and replays
-  again. The consumer handles this because it is idempotent.
-- The consumer is the only service that reads the event stream, and it writes
-  the results to TigerBeetle and Postgres. Where this guide says "the backend"
-  in the event stream, settlement, and refund sections, it means that consumer.
-- An instance can be removed only when it owns no markets. Moving a market to
-  another instance isn't covered by this contract.
-
-## Rules for both components
-
-### Arithmetic
-
-- Use integers only. Don't use floating-point numbers anywhere, including for
-  display values.
-- Take the scale of every amount from `Market`: `base_decimals`,
-  `quote_decimals`, and `price_decimals`.
-- Convert a base quantity to a quote amount with this formula:
-
-  `quote = price × base_qty / 10^(price_decimals + base_decimals − quote_decimals)`
-
-- Multiply in a 256-bit intermediate value, then divide.
-- Always round **down**. Never round up or to the nearest value. Rounding down
-  guarantees that the sum of all fills fits inside the reservation.
-
-### Decoding messages
-
-- prost decodes enum fields as `i32`. An unknown value fails at conversion, not
-  at decode. Give every conversion a fallback arm. Don't use `unwrap` or
-  `panic`.
-- An unknown `oneof` arm arrives as `None`. Log it at a high severity and skip
-  the message.
-- An absent `Uint128` or `Id` field isn't zero. Check whether the field is
-  present; don't compare it to zero.
-
-### Logging
-
-- Don't log account IDs, user IDs, or full orders at the `info` level.
+- Use integers only. Every amount is in the smallest unit of its asset; the scale
+  comes from `Market`: `base_decimals`, `quote_decimals`, `price_decimals`.
+- `quote = price × base_qty / 10^(price_decimals + base_decimals − quote_decimals)`,
+  multiplied in 256 bits and **rounded down**.
+- An absent `Uint128` or `Id` field is not zero.
+- prost decodes an unknown enum number as `Unspecified`.
 
 ## Backend
 
-### Checks the engine doesn't perform
-
-The engine doesn't validate the following rules. If the backend skips one,
-nothing else catches it. Enforce all of them before you reserve funds.
-
-| Check | Notes |
-|---|---|
-| Minimum order size | Enforce both a base minimum and a quote minimum. The minimum also prevents a fill from rounding down to a quote amount of zero. |
-| Quantity step and price step | Only if the market uses them. A step of 1 means no constraint. |
-| Step of 0 | Causes a division by zero in the validator. Reject or replace it deliberately. |
-| Market status | If the market is halted or cancel-only, refuse the request at the HTTP layer. Don't send it to the engine. |
-| Minimum notional | Optional. It's approximate at the edges, because it depends on a price learned from the stream. |
-
-> **Note:** GTD expiry isn't a backend check. Set `expire_time` on the request,
-> and the engine expires the order itself.
-
 ### Placing an order
 
-Each order has three identifiers:
+1. Check the request shape: exactly one quantity (market and stop-market buys use
+   quote, everything else base), and `limit_price`, trigger fields and
+   `expire_time` only where the order type needs them.
+2. Check the market rules, which the engine does not: the market is `trading`,
+   both assets are enabled, the user owns both accounts, minimum sizes, quantity
+   and price steps.
+3. Compute the reservation. A sell reserves `base_quantity`. A buy reserves the
+   quote amount plus `ceil(amount × max(maker_fee_bps, taker_fee_bps) / 10000)`.
+4. Insert the order and its `order_outbox` row in one transaction. The
+   `idempotency_key` comes from the client: the same key with the same order
+   returns that order, with a different order it returns 409.
+5. Advance the order (`advance_order` in `v1.rs`). `submission` says where it is:
 
-| Identifier | Created by | Purpose |
-|---|---|---|
-| `idempotency_key` | Frontend | Detects a retried HTTP request. Stored as a unique column in `orders`. |
-| `order_id` | Backend, with `tb::id()` | Identifies the order. Also the ID of the order's hold account in TigerBeetle. |
-| `command_id` | Backend | Identifies the `PlaceOrder` gRPC command. The engine uses it to detect a retried command. |
+| `submission` | Next step |
+|---|---|
+| `reserving` | Create the hold account (id = `order_id`) and move the reservation into it. No funds or a closed account: `rejected`. |
+| `sent` | Send `PlaceOrder`. |
+| `accepted` | Done. The consumer writes status and fills from here on. |
+| `rejected` | If the engine refused it, refund the hold account. |
 
-`order_id` and `command_id` are both 128-bit and must have different values.
-
-To place an order, follow these steps:
-
-1. Validate the HTTP request.
-2. Load the market from the `markets` table. If the market doesn't exist or
-   isn't trading, stop. Don't reserve any funds.
-3. Run the [checks the engine doesn't perform](#checks-the-engine-doesnt-perform).
-   Still don't reserve any funds.
-4. Read `maker_fee_bps` and `taker_fee_bps` into local variables. Use these
-   values for this order for its whole life; don't read them from the market
-   again.
-5. Compute the reservation amount:
-
-   | Order | Reserved asset | Reservation amount |
-   |---|---|---|
-   | Buy | Quote | `amount + ceil(amount × max(maker_fee_bps, taker_fee_bps) / 10000)` |
-   | Sell | Base | `base_quantity`. No fee part. |
-
-   For a market or stop-market buy, `amount` is `quote_quantity`. For a limit or
-   stop-limit buy, `amount` is the quote value of `base_quantity` at
-   `limit_price`, computed with the [conversion formula](#arithmetic).
-
-6. Generate `order_id` and `command_id`.
-7. Insert the order row with `submission` set to `reserving`. If the
-   `idempotency_key` already exists, return the existing order instead.
-8. Create the hold account in TigerBeetle:
-   - ID: `order_id`.
-   - Ledger: the ledger of the reserved asset.
-   - Flags: `debits_must_not_exceed_credits`.
-
-   If TigerBeetle returns `exists`, continue.
-9. Transfer the reservation amount from the user's account to the hold account.
-   Derive the transfer ID from `order_id`. If TigerBeetle rejects the transfer
-   for insufficient funds, set `submission` to `rejected` and stop.
-10. Add the order to the open-orders map.
-11. Send `PlaceOrder` with the fee rates from step 4:
-    - For a market or stop-market buy, set the `quote_quantity` arm. For every
-      other order, set the `base_quantity` arm.
-    - The buyer's fee is charged on top of `quote_quantity`, not inside it.
-    - For a GTD order, set `expire_time`. Don't run a timer in the backend; the
-      engine sends an `EXPIRED` report.
-
-Never reuse a `command_id` for a different command.
+An order that cannot finish a step stays where it is, and the order relay
+(`relay.rs`) retries it.
 
 ### Handling command responses
 
-`PlaceOrder`, `CancelOrder`, and `ModifyOrder` return the same fields:
-`reject_reason`, `status`, `cancel_reason`, and both filled amounts.
+The router answers `PlaceOrder` and `CancelOrder` as soon as the command is
+queued, with `reject_reason` unspecified and no status or fills. So:
 
-A command response never changes the order's `status` or filled amounts. Only
-the event stream writes those columns. The response only updates `submission`
-and the HTTP reply.
+- A `PlaceOrder` response means "accepted for processing", and nothing more.
+- A transport error or a timeout is retried with the **same** `command_id`.
+- The engine's real answer **never reaches the backend**. An order the engine
+  rejects produces no events, so it keeps `submission = accepted`, no status,
+  and its money stays in the hold account.
 
-| Outcome | What to do |
-|---|---|
-| `reject_reason` is `UNSPECIFIED` (accepted) | Set `submission` to `accepted`. Return `status` and the filled amounts to the HTTP caller. |
-| Accepted with `status` `CANCELLED` and a `cancel_reason` | Normal outcome, not an error. For example, an IOC order that crossed nothing. |
-| Accepted with `status` `FILLED` after a modify or cancel | Normal outcome. A modify can reprice into the book, and a cancel can lose a race with a fill. |
-| `reject_reason` is set, except `INTERNAL_ERROR` on a cancel or modify | Refund the whole reservation and set `submission` to `rejected`. Nothing about this order arrives on the stream. |
-| `INTERNAL_ERROR` on a `PlaceOrder` | The engine stopped before it processed the order, so the order never existed. Refund the whole reservation, set `submission` to `rejected`, and tell the user the order failed. This is a rejection like any other: the engine saves its state only after it answers everything that was queued. |
-| `INTERNAL_ERROR` on a `CancelOrder`, `CancelOrders`, or `ModifyOrder` | The command wasn't applied and the order is untouched. Don't refund. For a modify that raised the reservation, return the extra amount you already transferred to the hold account. Tell the user the request failed so they can try again. |
-| Transport error, and the engine certainly didn't receive the command | Refund the whole reservation. |
-| Transport error, and you aren't certain | Treat it as a timeout. |
-| Timeout | Retry with the **same** `command_id`. Don't refund yet. |
-| Retries exhausted | Still don't refund. Wait for the stream to resolve the order. |
+The backend still handles a response with a `reject_reason` (refund and
+`rejected`), which only the tests' fake engine sends today.
 
-A retry with the same `command_id` is safe across an engine restart, because
-the engine keeps its command cache in Redis. A command that was processed
-before a crash returns its stored response; a command that wasn't returns
-`INTERNAL_ERROR` or is processed normally.
+A command response never changes an order's `status` or filled amounts. Only the
+consumer writes those.
 
-### Processing the event stream
+### Cancelling
 
-The event stream carries `ExecutionReport` and `TradeSettlement` items. The
-consumer runs a gRPC server (`EventConsumer`, `proto/consumer.proto`) and the
-engine instances push their items to it. The consumer sends nothing back per
-item; the `PublishEventsResponse` arrives only when a stream ends cleanly.
+`DELETE /api/v1/users/{user_id}/orders/{order_id}` works only on an accepted order
+that has not ended. It sends one `CancelOrder` with a new `command_id` and answers
+202. The result arrives through the consumer.
 
-#### What the engine does on its side
+### Markets
 
-- Dial the consumer's address and call `PublishEvents` at startup. Keep the call
-  open for as long as the process runs.
-- Send the retained history in order, then live events in order.
-- When the stream ends or breaks, reconnect with backoff and jitter. The consumer
-  never reconnects for you.
-- Enable HTTP/2 keepalive, so that a silently dropped connection is noticed.
-- A `send` that blocks is backpressure: the consumer is slower than you. Wait.
-  It is not an error. A quiet stream is also normal.
+Creating a market sends `SetMarket` with the symbol, the three decimals and the
+fee account. The market stays `halted` until the call succeeds, then becomes
+`trading`; the market relay retries. Minimums, steps, fee rates and status live
+only in Postgres.
 
-#### Receiving
+## Router
 
-There is no resume position. Every connection replays the whole history that the
-engine retains, then continues live. After a disconnect, a consumer restart, or
-an engine restart, the engine connects again the same way. The consumer logs a
-stream that ends or breaks and keeps serving the others.
-
-Because of that, everything the consumer does must be safe to repeat:
-
-- Before you validate or settle a `TradeSettlement`, check whether its
-  `trade_id` is already in `trades`. If it is, skip it. Don't validate it: the
-  orders it refers to may have ended long ago.
-- Never move an order backwards. Ignore an `ExecutionReport` if the order is
-  already `FILLED`, `CANCELLED`, or `EXPIRED`, or if its filled amount is lower
-  than the one you stored.
-- Transfer IDs are deterministic, so TigerBeetle returns `exists` for a repeat.
-  Treat `exists` as success.
-
-The engines retain history for a fixed window. If the consumer is down for
-longer than the window, it cannot know what it missed, and trades that happened
-during the gap never settle. Alert when the consumer has been down for a
-fraction of the window, and size the window with that in mind.
-
-#### Processing in batches
-
-The engine guarantees that a trade's settlement arrives before the reports that
-reflect it, and that an order's final report arrives after every settlement that
-touched it. Each instance sends in that order. No additional ordering
-logic is needed.
-
-Process items in batches:
-
-1. Collect items until the batch has N items or T milliseconds have passed.
-2. Drop the items that are already recorded, as described above.
-3. Build the TigerBeetle transfers for every remaining item, as described in
-   [Settling a trade](#settling-a-trade) and
-   [Refunding reservations](#refunding-reservations).
-4. Send all transfers in one TigerBeetle request. Treat `exists` as success.
-5. In one Postgres transaction, write the batch's trades and order updates.
-
-If the consumer crashes between steps 4 and 5, it processes the batch again
-after the engines reconnect. Deterministic transfer IDs make TigerBeetle return `exists`
-instead of moving money twice.
-
-If any transfer chain fails, stop processing at that item and raise an alert.
-Don't skip the item.
-
-#### `ExecutionReport`
-
-- Overwrite the order's totals; never add to them. Every report contains the
-  complete current state of the order, including `limit_price`.
-- Read the remaining quantity from the arm that's set: the quote arm for a market
-  buy, the base arm for every other order.
-- If `status` is `CANCELLED`, `EXPIRED`, or `FILLED`, refund the rest of the
-  reservation and remove the order from the open-orders map.
-- If `exec_type` is `TRADE`, `trade_id` is set. Join it to the `TradeSettlement`
-  with the same ID to get the price, amounts, fees, and counterparty.
-
-### Settling a trade
-
-Every `TradeSettlement` contains the IDs of both orders, which are also the IDs
-of their hold accounts, plus every user account and the fee account. You can
-build the transfers from the message alone. Use the open-orders map only to
-validate the message.
-
-#### Validating
-
-Before you build the transfers, check the message against the open-orders map:
-
-- The users and accounts match both orders.
-- The market matches both orders.
-- The price respects each order's limit price.
-- Each fee doesn't exceed the amount implied by the order's stored fee rate.
-
-If a check fails, stop processing and raise an alert.
-
-#### Building the transfer chain
-
-Send the legs of one trade as one linked chain, in this order:
-
-| Leg | Amount | Debit account | Credit account |
-|---|---|---|---|
-| 1 | `base_quantity` | Seller's hold account | Buyer's base account |
-| 2 | `quote_quantity` | Buyer's hold account | Seller's quote account |
-| 3 | `buyer_fee` | Buyer's hold account | Fee account |
-| 4 | `seller_fee` | Seller's quote account | Fee account |
-
-- Skip leg 3 or leg 4 if its amount is 0. Keep the leg numbers unchanged.
-- Don't reorder the legs. Leg 2 funds the seller's fee in leg 4.
-- Derive each transfer ID from `trade_id` and the leg number.
-- The chain is linked: all legs succeed, or none do.
-
-The hold accounts replace manual reservation tracking. Each leg that debits a
-hold account lowers that order's reservation automatically, and TigerBeetle
-rejects any leg that would exceed it.
-
-#### Recording
-
-Insert the trade into `trades` in the batch's Postgres transaction. The primary
-key on `trade_id` skips a trade that's already recorded.
-
-### Refunding reservations
-
-A refund moves the remaining balance of a hold account back to the user's
-account on the same ledger. Use a transfer with the `balancing_debit` flag and a
-very large amount: TigerBeetle moves exactly what's left. Derive the transfer ID
-from `order_id`, so that a repeated refund returns `exists`.
-
-The refund also returns any fee over-reservation, for example when an order
-filled at the cheaper maker rate.
-
-Refund in every one of these cases:
-
-| Case | Trigger |
-|---|---|
-| Order filled | `ExecutionReport` with status `FILLED` |
-| User cancel | `ExecutionReport` with status `CANCELLED` |
-| IOC or FOK remainder | `ExecutionReport` with status `CANCELLED` |
-| GTD expiry | `ExecutionReport` with status `EXPIRED`. Not a cancel. |
-| Mass cancel | `ExecutionReport` with `cancel_reason` `ADMIN`, one per order |
-| Synchronous rejection | Command response with `reject_reason` set. This includes `INTERNAL_ERROR` on a `PlaceOrder`. |
-
-Except for synchronous rejections, refund on the **stream event**, never on a
-command response.
-
-#### Modifying an order
-
-A modify changes the reservation without ending the order:
-
-- **Raising quantity or price:** before you send `ModifyOrder`, transfer the
-  additional amount from the user's account to the hold account.
-- **Lowering quantity or price:** after the `REPLACED` report arrives, transfer
-  the excess from the hold account back to the user's account.
-- Compute the new reservation with the fee rates sent on the original
-  `PlaceOrder`, not the current rates in the `markets` table.
-- Derive these transfer IDs from the modify's `command_id`.
-- Update `orders.reserved_amount` to the new reservation.
-
-### Handling an engine restart
-
-An engine restart is not an event the backend has to act on. The engine saves
-its book, command cache, and event history to Redis when it stops and loads
-them when it starts, so nothing the backend knows becomes wrong.
-
-- Commands that were still queued when the engine stopped come back with
-  `INTERNAL_ERROR`. See [Handling command responses](#handling-command-responses).
-- Commands that fail at the transport level while the engine is down follow the
-  normal transport error rules. Retrying with the same `command_id` is safe.
-- The instance connects to the consumer again and replays its retained history.
-  The consumer skips what it already recorded.
-- Don't send `SetMarket` again. The engine restores its markets from Redis.
-- Don't cancel or refund working orders. They are still working.
-
-### Administration
-
-- Put `SetMarket` and `CancelOrders` behind an admin-only path, like
-  `POST /ledgers`.
-- In the `markets` table, reference `ledgers` with `base_ledger_id` and
-  `quote_ledger_id`, and read decimals through them. Don't store a second copy.
-- Store minimums, steps, and market status in the `markets` table. They're never
-  sent to the engine.
-- Fee rate changes need no coordination. Working orders keep the rates they were
-  placed with.
-- A decimals change can return `HAS_OPEN_ORDERS`. Halt the market in your own
-  table, clear the book, then send `SetMarket` again.
+- `SetMarket`, `PlaceOrder` and `CancelOrder` are encoded as an `EngineCommand`
+  and pushed to the Redis list `task:pending:<market>`.
+- If the market is not in the set `task:active`, its name is added to the list
+  `task:to_be_created` (once). KEDA starts engine pods from the length of that
+  list.
+- `CancelOrders` and `ModifyOrder` return `unimplemented`.
 
 ## Engine
 
-### Startup
+### Life of an instance
 
-- Load the markets, the order books, the command cache, the event history, and
-  the last `sequence` from Redis. On the very first start, Redis is empty:
-  start with no markets, start the event sequence at 1, and reject every
-  command with `UNKNOWN_MARKET` until the backend sends `SetMarket`.
-- Don't answer any command until the load is complete.
+One process serves one market for one turn.
+
+1. Take a market name from `task:to_be_created` (`BLPOP`, up to 10 s). The pop is
+   atomic.
+2. Load the market, book, command cache, event history and `sequence` from Redis
+   (`engine:<market>:store:*`).
+3. Add the market to `task:active`, start sending events, serve a gRPC health
+   check on port 50051.
+4. Pop commands from `task:pending:<market>`.
+5. Exit after 5 s without a command, or after 30 s. On the way out, remove the
+   market from `task:active`, and ask for a new engine if commands are waiting.
+
+Step 5 is the only place the market leaves `task:active`. A process that crashes
+or is killed leaves it there, and the router then asks for no new engine.
 
 ### Handling a command
 
-Before you do anything else with a command, check the command cache:
+For each command: check the command cache, run it, save every change to Redis in
+one `MULTI`/`EXEC`, and only then hand the events to the sender and write the
+answer. Nothing leaves the engine before the state it depends on is saved.
 
-| Cache state | Action |
+| Command cache | Action |
 |---|---|
-| `command_id` known, same request hash | Return the stored response. Don't run the command again. |
-| `command_id` known, different request hash | Reject with `DUPLICATE_COMMAND`. |
-| `command_id` new | Run the command and store its response. |
+| `command_id` known, same request | Return the stored response. No events. |
+| `command_id` known, different request | `DUPLICATE_COMMAND`. |
+| `command_id` new | Run the command and store its response, rejections too. |
 
-- Keep cache entries longer than the backend's whole retry period.
-- The cache is saved to Redis together with the rest of the engine's state,
-  so a retry after a restart gets the same answer as before the crash.
+The cache keeps the last 100,000 commands and is saved with the rest of the
+state. `SetMarket` is not cached; repeating it is safe.
+
+`SetMarket` creates a market or reconfigures it. It rejects an empty symbol,
+decimals that give an exponent outside 0–38 or a missing fee account
+(`BAD_DEFINITION`), and a change of decimals while the book has orders
+(`HAS_OPEN_ORDERS`).
 
 ### Validating a place command
 
-If validation fails, don't create an order and don't emit anything on the
-stream. Don't check minimums, steps, or market status; the backend already did.
+A rejected command creates no order and no events. The checks run in this order
+(`place.rs`):
 
 | Condition | Reject reason |
 |---|---|
 | The market doesn't exist | `UNKNOWN_MARKET` |
-| Wrong amount arm: market and stop-market buys need `quote_quantity`, every other order needs `base_quantity` | `BAD_ORDER_PARAMS` |
-| Quantity isn't positive | `BAD_QUANTITY` |
-| A price isn't positive | `BAD_PRICE` |
-| `limit_price` isn't set exactly for LIMIT and STOP_LIMIT | `BAD_ORDER_PARAMS` |
-| `trigger_price` and `trigger_direction` aren't set exactly for STOP_LIMIT and STOP_MARKET | `BAD_ORDER_PARAMS` |
-| `expire_time` isn't set exactly for GTD, or isn't in the future | `BAD_ORDER_PARAMS` |
-| `protection_price` is set on an order that isn't a market order | `BAD_ORDER_PARAMS` |
-| The result doesn't fit in 128 bits after division | `BAD_QUANTITY` |
-| The feature isn't implemented yet | `UNSUPPORTED` |
-
-Store `maker_fee_bps` and `taker_fee_bps` from the request on the order for its
-whole life.
+| A required id, `side`, `type`, `time_in_force` or the amount is missing | `BAD_ORDER_PARAMS` |
+| Wrong amount arm for the order type and side | `BAD_ORDER_PARAMS` |
+| Quantity is zero | `BAD_QUANTITY` |
+| A price that was sent is zero | `BAD_PRICE` |
+| `limit_price`, trigger fields, `expire_time` or `protection_price` don't match the order type | `BAD_ORDER_PARAMS` |
+| Anything but a GTC limit order | `UNSUPPORTED` |
+| The quote value doesn't fit in 128 bits | `BAD_QUANTITY` |
+| `order_id` is already in the book | `BAD_ORDER_PARAMS` |
 
 ### Validating a cancel or modify command
 
+Modify is not implemented. For a cancel (`cancel.rs`):
+
 | Condition | Reject reason |
 |---|---|
-| The market doesn't exist | `UNKNOWN_MARKET` |
-| The order doesn't exist | `UNKNOWN_ORDER` |
-| The order has already ended | `ORDER_NOT_WORKING` |
+| `market_symbol` is empty or unknown | `UNKNOWN_MARKET` |
+| `order_id`, `command_id` or `account_holder` is missing | `BAD_ORDER_PARAMS` |
 | `account_holder` doesn't own the order | `NOT_ORDER_OWNER` |
-| Modify: the new quantity isn't above the filled quantity | `BAD_QUANTITY` |
-| Modify: the order isn't base-denominated | `ORDER_NOT_WORKING` |
+| The order is not in the book, because it never was or it already ended | `UNKNOWN_ORDER` |
 
 ### Matching
 
-- Match by price, then by time.
-- **Self-trade:** skip the colliding quantity on the incoming order, and leave
-  the resting order unchanged. If nothing is left to match, accept the order and
-  then cancel it with `SELF_TRADE`.
-- **IOC:** fill what crosses and cancel the rest with `IOC_REMAINDER`. If nothing
-  fills, cancel with `IOC_NO_FILL`.
-- **FOK:** check that a full fill is possible **before** filling anything. If
-  it isn't, cancel with `FOK_NO_FULL_FILL` and leave the book unchanged.
-- **Protection price:** when reached, stop and cancel the remainder with
-  `PROTECTION_PRICE`. This can happen after partial fills.
-- **Market order on an empty book:** fill nothing and cancel the order.
-- Round the quote amount and the fee of each fill down.
-- A quote amount that rounds to 0 shouldn't be possible. Log it: the backend's
-  minimum is too low.
-- Charge each fill at the rate of its own role. One order can be the taker for
-  part of its quantity and the maker for the rest.
-- Compute the fee as `fee = quote × rate_bps / 10000`, rounded down.
+- Price, then time. Each fill is at the resting order's price.
+- **Self-trade:** the incoming order skips the holder's own resting orders, which
+  stay as they are. It can still fill against others. If anything was skipped,
+  the rest of the incoming order is cancelled with `SELF_TRADE`.
+- Otherwise what is left rests in the book.
+- Each fill's quote amount is rounded down.
+- **Fees are always 0** (`events.rs`). The rates arrive on `PlaceOrder` and the
+  fee account on `SetMarket`, but no fee is computed yet.
 
-### Emitting events for a match
+### Events
 
-1. Emit one `TradeSettlement`.
-2. Emit the buyer's `ExecutionReport`.
-3. Emit the seller's `ExecutionReport`.
-
-- A settlement always comes before the reports that reflect it.
-- An order's final report always comes after every settlement that touched it.
-  Otherwise the backend refunds too early and returns money that the next event
-  spends.
-- `TradeSettlement` carries both sides' accounts, both fees, and the fee account.
-  The backend must be able to settle it without any lookup.
-- The fill's `ExecutionReport` carries only `trade_id`, not a copy of the trade.
-- Generate `trade_id` with a time-ordered unique ID (`tb::id()` or UUIDv7), so
-  it can't collide across instances. It must strictly increase in the order the
-  trades happened within one instance; UUIDv7 needs a counter inside one
-  millisecond. The backend uses it to order trades with the same `engine_time`,
-  and derives its TigerBeetle transfer IDs from it.
-
-### Emitting events for an order change
-
-Emit one `ExecutionReport` for every change. Never change an order without a
-report.
-
-| Change | Report |
+| Command | Events, in order |
 |---|---|
-| Accepted or resting | `exec_type` `NEW` |
-| Stop order waiting for its trigger | status `PENDING_TRIGGER` |
-| Trigger fired | `exec_type` `TRIGGERED` |
-| Fill | `exec_type` `TRADE`, with `trade_id` set |
-| Modify applied | `exec_type` `REPLACED` |
-| Cancelled | `exec_type` `CANCELLED`, with `cancel_reason` set |
-| GTD time reached | `exec_type` `EXPIRED`. A final state of its own, not a cancel. |
+| Place | `NEW` report; then for each fill one `TradeSettlement`, the buyer's `TRADE` report and the seller's `TRADE` report; then a `CANCELLED` report if self-trade prevention stopped it. |
+| Cancel | One `CANCELLED` report with `USER_REQUEST`. |
 
-Every report carries the running totals for the whole order, including the
-current `limit_price`.
-
-### Other engine duties
-
-- Run a timer for GTD orders and expire them. Nobody else asks for it.
-- Watch the last traded price to fire stop triggers.
-- A modify that lowers quantity keeps the order's queue position.
-- A modify that raises quantity or changes price moves the order to the back of
-  the queue at the new price.
-- A modify that reprices into the book matches immediately. The response can
-  return `FILLED` or `CANCELLED` with amounts.
-- For `CancelOrders`, emit one normal `ExecutionReport` per order, with
-  `cancel_reason` `ADMIN`.
-- `cancelled_count` in the response is informational. The reports are the
-  record.
+- A settlement comes before the reports that reflect it.
+- Every report carries the order's full current totals.
+- `sequence` increases by 1 per item and survives restarts.
+- `trade_id` is a UUIDv7, increasing within one process.
 
 ### Event stream
 
-- Increase `sequence` by 1 per item, with no gaps or repeats, for the life of
-  the instance's data. It keeps counting across restarts; it comes from Redis.
-  It numbers the engine's own history; nobody resumes from it.
-- Persist every emitted item with its `sequence` in Redis, so a restart can
-  replay it.
-- Push the items to the consumer: dial it, call `EventConsumer.PublishEvents`
-  and send on that stream. Every connection starts with a replay of the whole
-  retained history, in order, and then continues live. There are no snapshots.
-- Before you replay on a new connection, close or abandon your old stream to
-  the consumer. An old stream still sending while the new one replays can make
-  the consumer stop spuriously (see `GROUND_TRUTH.md`, section 12).
-- Reconnect with backoff and jitter when the stream ends or breaks, and enable
-  HTTP/2 keepalive. A blocked `send` means the consumer is slower
-  than you; never let it block matching. The events are in Redis, so the stream
-  catches up when it can.
-- Retain the history for a fixed window, for example a number of hours or a
-  maximum item count, and trim anything older. Document the value. Nobody
-  acknowledges items, so a consumer that stays down longer than the window
-  misses events and cannot detect it.
-- Don't send a response or an event before the state it depends on is saved in
-  Redis. See [Crash and shutdown](#crash-and-shutdown).
+- The engine is the client: it calls `EventConsumer.PublishEvents` and keeps the
+  stream open.
+- Every connection first sends the whole retained history, then live events. The
+  history is the last **10,000** events (`EVENT_HISTORY_CAPACITY`).
+- A broken stream is retried with a wait that doubles from 100 ms to 10 s.
+- HTTP/2 keepalive: ping every 20 s, 10 s to answer.
+- A slow or missing consumer never blocks matching.
 
-### Crash and shutdown
+Nobody acknowledges events. If the consumer is down long enough for events to
+leave the history, those trades are never settled.
 
-Install a panic handler and a signal handler (`SIGTERM`, which Kubernetes sends
-on shutdown, and `SIGINT`). When either fires, in this order:
+## Consumer
 
-1. Stop taking commands.
-2. Answer every command that is queued and not yet processed with
-   `INTERNAL_ERROR`. This applies to every command type. Don't store these
-   answers in the command cache; a retry must run the command for real.
-3. Write to Redis everything the engine holds in memory: the books, the command
-   cache, the event history, and the last `sequence`.
-4. Exit.
+How events are validated, settled and recorded is described in
+[`backend/src/consumer/GROUND_TRUTH.md`](../backend/src/consumer/GROUND_TRUTH.md).
 
-A hard kill (`SIGKILL`, an out-of-memory kill, a node failure) runs no handler,
-so the engine must also be safe without one. The rule: **nothing leaves the
-engine until the state it depends on is in Redis.**
+## Not implemented
 
-1. Take a batch of queued commands and process them.
-2. Write the resulting books, command cache entries, events, and `sequence` to
-   Redis once.
-3. Only then send the batch's command responses and events.
-
-This keeps one Redis write per batch, but every response and event waits for
-it. Without the rule, the backend could act on an acknowledged order or a trade
-that the restarted engine has never heard of.
-
-The engine doesn't try to survive memory corruption or states that break its
-own handlers. Redis is assumed to be always available.
-
-### What the engine never does
-
-- Never touch money, hold a balance, or check whether a user can pay.
-- Never change market configuration on its own.
-- Never decide a fee rate.
-- Never create an `order_id`.
-- Never enforce a minimum, a step, or a market status.
-
-Expiry belongs to the engine; minimums don't. The rule: the engine owns what
-depends on the book or on its own clock.
-
-## Common mistakes
-
-- Deciding anything from the order book or from trades read off the stream.
-- Writing order status or fills from a command response.
-- Forgetting to refund the reservation on a synchronous rejection.
-- Cancelling or refunding a working order because the engine restarted.
-- Refunding an order after `INTERNAL_ERROR` on a cancel or modify. The order is
-  still working.
-- Sending a response or an event before the state it depends on is in Redis.
-- Reading `sequence` as a resume position.
-- Validating a replayed `TradeSettlement` before checking whether its
-  `trade_id` is already recorded.
-- Letting a replayed `ExecutionReport` move an order backwards.
-- Writing a batch's trades and order updates in separate Postgres transactions.
-- Changing the transfer ID formula after deployment.
-- Reading `remaining_base_quantity` on a market buy.
-- Rounding to the nearest value.
-- Reading fee rates again for an order that's already placed.
-- Assuming the engine checks minimums or steps.
-- Calling `unwrap()` on an enum conversion.
-- Using a float, even only for display.
+- Market, stop-limit and stop-market orders; GTD, IOC and FOK.
+- `ModifyOrder` and `CancelOrders`.
+- Fee calculation.
+- `REJECT_REASON_INTERNAL_ERROR`: the engine has no signal or panic handler.
+- A reply path from the engine to the backend (`EngineCommand.reply_to` is empty).
 
 ## Changing the contract
 
-- Never change or reuse a field number. Mark a removed field `reserved`, with
-  its name.
+- Never change or reuse a field number. Mark a removed field `reserved`.
 - Only add fields and enum values. Never repurpose an existing one.
 - Every enum keeps its `_UNSPECIFIED = 0` value.
 - Create a `trading.v2` package only for a change that can't be made by adding

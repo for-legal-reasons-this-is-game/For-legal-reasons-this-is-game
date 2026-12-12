@@ -2,8 +2,7 @@ name: k8s_integration
 
 # Deploys the stack into a throwaway kind cluster and runs the backend
 # integration suite against it. Slow, so it only runs for PRs into main and
-# for what lands on main; the fast docker-based check stays in
-# backend/scripts/integration-test.sh.
+# for what lands on main.
 on:
   pull_request:
     branches: [main]

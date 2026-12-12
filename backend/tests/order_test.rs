@@ -1,7 +1,7 @@
 //! Integration tests for placing orders (`advance_order`, the `create_order` endpoint and the order
 //! relay), against a real Postgres and TigerBeetle with a fake engine in place of the router.
-//! Run them against a throwaway stack like the consumer tests (see consumer/GROUND_TRUTH.md section
-//! 13), plus a redis for `AppState` (REDIS_URL, default port 6380 like scripts/integration-test.sh).
+//! Run them against a throwaway stack like the consumer tests (see consumer/GROUND_TRUTH.md, "Running
+//! it"), plus a redis for `AppState` (REDIS_URL, default port 6380).
 //! Every test seeds its own ledgers, users and orders with fresh ids.
 
 mod common;

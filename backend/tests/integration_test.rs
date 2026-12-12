@@ -1,9 +1,8 @@
 //! End-to-end tests that drive the real HTTP API against a real Postgres and a
 //! real (single-replica, development-mode) TigerBeetle.
 //!
-//! The suite expects the backend to already be listening. Use
-//! `scripts/integration-test.sh` (also what CI runs) to bring up Postgres +
-//! TigerBeetle + the backend and then run `cargo test --test integration_test`.
+//! The suite expects the backend to already be listening, with its Postgres, Redis and
+//! TigerBeetle reachable too; `.github/workflows/k8s_integration.yaml` shows the full setup.
 //! Point the tests at a different host with `BACKEND_URL`.
 
 mod common;

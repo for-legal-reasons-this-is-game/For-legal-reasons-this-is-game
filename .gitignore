@@ -22,3 +22,6 @@ result-*
 # agentic framework files
 .claude/
 .impeccable/
+
+# ts-rs output (`cargo test export_bindings`); the frontend keeps its copies in src/types
+backend/bindings/

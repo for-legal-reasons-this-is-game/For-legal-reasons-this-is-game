@@ -33,7 +33,7 @@ for tool in kubectl curl jq; do
 done
 [ -f "$ENV_FILE" ] || die "$ENV_FILE not found (copy .env.example to .env)"
 
-# the same .env docker compose reads
+# the repository's root .env
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -131,13 +131,11 @@ PROJECT_ID="$(echo "$PROJECT" | jq -r '.project.id // empty')"
 [ -n "$PROJECT_ID" ] || die "no project id in: $PROJECT"
 
 # --- the secrets from .env ---------------------------------------------------------------
-# Compose and Kubernetes name their services differently, so three values are not taken from
-# .env as they are:
-#   TB_CLUSTER_ID, TB_IP_ADRESSES  compose's TigerBeetle cluster and addresses. The cluster's own
-#                                  values are in backend-config (TB_CLUSTER_ID, TB_HOSTS).
-#   DATABASE_URL                   points at compose's host `db`; here it is built from
-#                                  POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB, with
-#                                  Postgres at `backend-postgress`.
+# Three keys are not taken from .env as they are:
+#   TB_CLUSTER_ID, TB_IP_ADRESSES  the cluster's own values are in backend-config (TB_CLUSTER_ID,
+#                                  TB_HOSTS). Skipped, in case an older .env still lists them.
+#   DATABASE_URL                   built from POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB,
+#                                  with Postgres at `backend-postgress`.
 SKIP_KEYS=" TB_CLUSTER_ID TB_IP_ADRESSES "
 raw_list="${INFISICAL_APP_SECRETS%\"}"
 raw_list="${raw_list#\"}"
@@ -145,7 +143,7 @@ read -ra APP_KEYS <<<"$raw_list"
 secrets_json='[]'
 for key in "${APP_KEYS[@]}"; do
   if [[ "$SKIP_KEYS" == *" $key "* ]]; then
-    log "  skipping $key (compose only)"
+    log "  skipping $key (set in backend-config)"
     continue
   fi
   value="${!key:-}"

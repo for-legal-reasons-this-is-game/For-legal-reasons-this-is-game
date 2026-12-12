@@ -102,7 +102,7 @@ Two properties drive the whole design:
 | `LISTEN_ADDR` | no | `0.0.0.0:50052` | Address and port where the gRPC server listens for the engines. |
 | `DATABASE_URL` | yes | – | Postgres connection string. |
 | `TB_CLUSTER_ID` | yes | – | TigerBeetle cluster id (a number). |
-| `TB_IP_ADRESSES` | yes | – | TigerBeetle replica addresses as **IPs** (`ip:port,ip:port`). The spelling `ADRESSES` is the repository's. In Kubernetes the backend's startup script turns `TB_HOSTS` (DNS names) into this; the consumer does not resolve names itself. |
+| `TB_IP_ADRESSES` | yes | – | TigerBeetle replica addresses as **IPs** (`ip:port,ip:port`). The spelling `ADRESSES` is the repository's. In Kubernetes the container's start command (`backend/k8s/consumer.yaml`) turns `TB_HOSTS` (DNS names) into this; the program does not resolve names itself. |
 | `BATCH_MAX_ITEMS` | no | `500` | A batch closes when it holds this many events. |
 | `BATCH_MAX_WAIT_MS` | no | `50` | A batch closes this many milliseconds after its first event. |
 | `QUEUE_DEPTH` | no | `4` | How many batches can wait between two stages (section 7.8). |
@@ -120,6 +120,8 @@ message and exit code 1.
 
 - **TigerBeetle**: transfers (trade legs and refunds), always in batches.
 - **Postgres**: rows in `trades`, and the engine-owned columns of `orders`.
+- **Postgres `NOTIFY`**: one message per new trade on the channel `trades`, which the backend
+  turns into WebSocket messages (`store::notify_trades`).
 - **Standard output / error**: log lines starting with `CONSUMER:`.
 
 ### Exit codes
@@ -158,7 +160,8 @@ Each batch passes through three steps, in this order:
 1. **Prepare**: ask Postgres what it knows about the events, check everything, and decide which
    TigerBeetle transfers and which Postgres writes the batch needs. (No writes happen here.)
 2. **Money**: send the transfers to TigerBeetle.
-3. **Commit**: write the trades and order updates to Postgres in one transaction.
+3. **Commit**: write the trades and order updates to Postgres in one transaction, then notify the
+   new trades.
 
 These three steps run as a **pipeline**: while batch *n* is being committed to Postgres, batch
 *n+1* is already moving money, and batch *n+2* is being prepared. Batches always stay in the order
@@ -193,8 +196,8 @@ stream before it replays on a new one; that narrows the window.
 If an engine's stream ends or errors, the consumer logs one line (`CONSUMER: stream from <peer>
 ended` or `... broke: <reason>`) and keeps serving. That call ends, and nothing else is affected:
 not the other engines, not the batches in progress. The events already read from that stream stay
-in the channel and are processed. Reconnecting is the **engine's** job (with its own backoff and
-jitter): it dials again and replays its history (section 4.3). The consumer has no retry loop and
+in the channel and are processed. Reconnecting is the **engine's** job (with its own
+backoff): it dials again and replays its history (section 4.3). The consumer has no retry loop and
 no timer for this, and it does not try to close an old stream when a new one arrives.
 
 ### 4.5 When something is wrong with an event or a system
@@ -280,6 +283,7 @@ main()                                         bin/consumer.rs
    │     │                 └─ refund_transfer_id()
    │     ├─ stage 2:  settle   → ledger::send()   ledger.rs
    │     └─ stage 3:  commit   → store::commit()  store.rs
+   │                              then store::notify_trades()
    └─ lock.release()
 ```
 
@@ -338,7 +342,8 @@ then defines the three pieces of work as closures:
 
 - `prepare`: calls `prepare_batch(&pool, &limits, items)`.
 - `settle`: calls `ledger::send(&tb_client, &plan.transfers)` and passes the plan on.
-- `commit`: calls `store::commit(...)` and prints one `CONSUMER: batch committed: ...` line.
+- `commit`: calls `store::commit(...)`, prints one `CONSUMER: batch committed: ...` line, then calls
+  `store::notify_trades` for the trades that were new. A failed notify is logged and ignored.
 
 The comment in the code explains the order: money first, records second.
 
@@ -635,8 +640,9 @@ and converted with `::numeric` in SQL.
   receiving end) implements it, and so does `tonic::Streaming<EventItem>`; the unit tests use a
   scripted fake.
 - **`run_batcher`** calls `collect_batch` in a loop and passes the batches on (section 6.3).
-- **`Backoff` and `clock_jitter`** are still in `stream.rs` but the consumer does not use them: the
-  engines do their own reconnecting. Only the backend's place-order retry loop (`v1.rs`) uses them.
+- **`Backoff` and `clock_jitter`** live in `stream.rs` but the consumer does not use them: the
+  engines do their own reconnecting. The backend uses them, in the place-order retry (`v1.rs`) and
+  the live-trade listener (`live_trades.rs`).
 
 ### 7.8 The pipeline (`pipeline.rs`)
 
@@ -837,7 +843,7 @@ filled quote)*; `memory` is the name of the `LimitMemory` passed to `build_plan`
 
 | Name | Meaning |
 |---|---|
-| `min`, `max`, `current` | `Backoff`'s shortest wait, longest wait, and the next wait. (`Backoff` and `jitter`, a number from 0 to 1 that shortens a wait by up to half, are not used by the consumer; only the backend's place-order retry uses them.) |
+| `min`, `max`, `current` | `Backoff`'s shortest wait, longest wait, and the next wait. (`Backoff` and `jitter`, a number from 0 to 1 that shortens a wait by up to half, are not used by the consumer; only the backend uses them.) |
 | `source` | The thing events are read from (`ChannelSource`, or a fake in tests). |
 | `S` | The type of the source. |
 | `read` / `r` | The result of `collect_batch` (`Items`, `Ended`, `Failed`). |
@@ -882,8 +888,7 @@ derives from: a trade id or an order id), `leg` (the leg number), `digest` (the 
 All tests run against the same code as production.
 
 - **Unit tests** (no database needed), in each module. `cd backend && cargo test --lib --bins`
-  runs 140 in total (the whole crate, including backend tests that are not about the consumer); 56
-  of them are the consumer's:
+  runs the whole crate's, 56 of which are the consumer's:
   - `plan.rs` (28): validation of every rule, the four-leg chain and zero-fee chains, the refund
     (buyer vs seller), collapsing several reports, limit changes inside a batch and across batches
     (`LimitMemory`), replay order.
@@ -901,12 +906,12 @@ All tests run against the same code as production.
   affect another; an empty stream gets an empty response; an item without a body is forwarded
   untouched; `ChannelSource` ends when all senders are gone; a full channel stops reading and
   shutdown still completes; shutdown completes with a quiet stream still open.
-- **Integration tests** (31, `backend/tests/consumer_test.rs`), against a real Postgres and a real
+- **Integration tests** (38, `backend/tests/consumer_test.rs`), against a real Postgres and a real
   TigerBeetle:
-  - `store_*` (9): lookups, one-transaction commit, the `NULL` status case, the order-update rule,
-    very large numbers.
-  - `ledger_*` (7): replayed chains, failed legs named correctly, balancing refunds (repeatable, and
-    of an empty hold account).
+  - `store_*` (13): lookups, one-transaction commit, the `NULL` status case, the order-update rule,
+    very large numbers, the trade notifications.
+  - `ledger_*` (10): replayed chains, failed legs named correctly, balancing refunds (repeatable, and
+    of an empty hold account), batches larger than one request.
   - `lock_*` (3): the single-consumer lock.
   - `e2e_*` (12): the real consumer, listening on an ephemeral port, with **fake engines** (tonic
     clients that connect to it and push scripted events): a trade settles and the balances are
@@ -918,39 +923,19 @@ All tests run against the same code as production.
     settle; one engine's broken stream stops neither the consumer nor the other engine; two streams
     of the same engine overlapping (an old one still sending while a new one replays the history)
     end consistent; a cancel with engines still connected exits cleanly.
-- `backend/scripts/integration-test.sh` starts a whole stack in Docker (Postgres, TigerBeetle, the
-  engine, the backend) and runs the existing integration tests plus these. It is for running
-  everything on a laptop. `ci.yaml` does not use it, but `backend_ci.yaml` (the `integration` job,
-  branch `backend_staging`) still runs it; it runs `integration_test` and `consumer_test`.
 
-**What runs in the GitHub workflows:**
-- `ci.yaml` (pull requests and pushes to `main` and `database`): `cargo build --all-targets`,
-  `cargo test --lib --bins` (all the consumer's **unit tests**, no database), clippy with
-  `-D warnings`, and the job `backend-mock-tests`, which starts Postgres 16, Redis and TigerBeetle
-  and runs `cargo test --test consumer_test --test order_test --test ingest_test` (so
-  `consumer_test.rs` and `ingest_test.rs` **are** run there).
-- `backend_ci.yaml` (branch `backend_staging`): the same build, `--lib --bins` and clippy, plus the
-  `integration` job, which runs `backend/scripts/integration-test.sh` (that runs `integration_test`
-  and `consumer_test`).
-- `ingest_test.rs` needs no database; it runs in `backend-mock-tests` only because that job is where
-  the backend's `tests/` files run (the plain `test` job is shared with `tradingengine`, which has no
-  such file). You can also run it by hand with `cargo test --test ingest_test`.
-
-**What is not tested:** a real engine pushing events (the engine does not emit events yet; section
-12). The fake engines in the tests are written from `proto/consumer.proto`.
+**What runs in the GitHub workflows** (`ci.yaml`, pull requests and pushes to `main`):
+`cargo build --all-targets`, `cargo test --lib --bins` (the consumer's unit tests, no database),
+clippy with `-D warnings`, and the job `backend-mock-tests`, which starts Postgres 16, Redis and
+TigerBeetle and runs `consumer_test`, `ingest_test`, `order_test` and `auth_test`.
 
 ## 12. Limits, open decisions, and what is not built
 
-**Not built yet**
-- The engine side: the engine does not emit events yet, so nothing pushes to the consumer outside
-  the tests. The consumer has only run against fake engines that follow `proto/consumer.proto`.
-  What the engine must do is in `proto/how_to_use.md` (dial, replay, reconnect with backoff and
-  jitter, keepalive).
-- Deployment: no Dockerfile target, Kubernetes manifest or CI job for the consumer. It needs a
-  Service so the engines can reach `LISTEN_ADDR`, the existing `backend-secrets` for
-  `DATABASE_URL` and `TB_CLUSTER_ID`, and the same startup step the backend uses to resolve
-  `TB_HOSTS` into `TB_IP_ADRESSES`.
-- Health probes, metrics, and alerts. The "alert" is the log line and the non-zero exit.
+**Not built**
+- Health probes beyond a TCP check, metrics and alerts. The "alert" is the log line and the
+  non-zero exit.
+- On the engine side: no fees (every settlement carries 0, so legs 3 and 4 never appear), and no
+  modify, so no `REPLACED` report. The consumer's handling of both is exercised only by tests.
 
 **Decisions taken**
 - **Money from a smaller order comes back when the order ends.** When an order is edited to a
@@ -981,13 +966,13 @@ All tests run against the same code as production.
   fails safe: the stages after prepare still finish batch k, nothing moves wrongly, and after the
   restart the trade is known and skipped. But it is a spurious stop. A possible follow-up (treat
   trades planned but not yet committed as known in prepare) is **not built**.
-- **Throughput.** Batches are processed one stage at a time, and the whole history is re-read on
-  every restart. How long that takes depends on the engines' retention window, which is not decided.
-- **Downtime.** If the consumer is down longer than the engines' retention window, events in the gap
-  are never replayed and their trades never settle. Nothing detects it. Alert on consumer downtime.
+- **Throughput.** Batches are processed one stage at a time, and each connecting engine re-sends
+  its retained history (up to 10,000 events).
+- **Downtime.** If the consumer is down long enough for events to leave an engine's retained history,
+  they are never replayed and their trades never settle. Nothing detects it. Alert on consumer downtime.
 - **No authentication on the port.** Anyone who can reach `LISTEN_ADDR` can push events, and the
-  consumer trusts them as the engine's. It relies on the cluster network (for example a
-  `NetworkPolicy` that only lets the engine pods in). The consumer does not identify engines either:
+  consumer trusts them as the engine's. It relies on the cluster network; there is no
+  `NetworkPolicy` that only lets the engine pods in. The consumer does not identify engines either:
   streams are told apart in the logs only by the peer address.
 
 **Smaller, deferred items**
@@ -1036,7 +1021,7 @@ cargo run --bin consumer
 ### Tests
 
 ```
-# a throwaway Postgres and TigerBeetle (same images as the integration script)
+# a throwaway Postgres and TigerBeetle (same images as CI)
 docker run -d --name pg -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=backend -p 5433:5432 postgres:16
 docker run -d --name tb --security-opt seccomp=unconfined --cap-add IPC_LOCK -p 3000:3000 \
@@ -1049,10 +1034,11 @@ DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/backend \
   cargo test --lib --test consumer_test --test ingest_test
 ```
 
-Or run the whole stack locally with Docker: `bash backend/scripts/integration-test.sh` (not part of
-the workflows anymore).
+The consumer tests also run in CI (section 11).
 
 ## 14. A complete example with numbers
+
+The engine charges no fees yet; the fees here show how the consumer settles them.
 
 Setup. Market `BTC-USD`. Base asset BTC, quote asset USD. Prices and amounts are whole smallest
 units, to keep the numbers small.
