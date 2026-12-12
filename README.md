@@ -400,7 +400,7 @@ Four of the listed mechanics, all stored in Postgres and paid through TigerBeetl
 
 **megardes (Mehras Meydani)**
 - Trading engine: order book, matching, order types, tests.
-- Challenges: *(to fill in)*
+- Challenges: understanding the rules of regular trading engines and implementing them in a new language and still making sure that the code is efficient enough was the hardest part. as well as going from a language like c to rust was also one of the harder issue I had to deal with as it took me a while to stop thinking about each algorithm at such a low level and to get used to using rust safety correctly.
 
 ---
 
