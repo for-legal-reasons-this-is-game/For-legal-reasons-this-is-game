@@ -20,7 +20,13 @@ use redis::aio::ConnectionManager;
 use tradingengine::command_cache::DEFAULT_CACHE_CAPACITY;
 use tradingengine::engine::Engine;
 use tradingengine::redis_store::RedisStore;
-use tradingengine::router_consumer::{RouterConsumer, claim_instance};
+use tradingengine::router_consumer::{
+    Claim, LEASE_SECONDS, RouterConsumer, alive_key, claim_instance,
+};
+
+/// Tests that read or change the shared `task:to_be_created` list take this first. Tests run
+/// in parallel, and one that empties the list or pops from it would take another's entries.
+static SHARED_LIST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn redis_url() -> String {
     std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string())
@@ -91,10 +97,26 @@ async fn start(instance: &str) -> (Router, RouterConsumer) {
     // Delete what an earlier run saved. Otherwise an engine that never saves would still
     // pass, because a restart would load the earlier run's state.
     store.clear().await.expect("clear");
-    let consumer = RouterConsumer::new(Engine::default(), Some(store), &redis_url(), instance)
+    let claim = fresh_claim(instance).await;
+    let consumer = RouterConsumer::new(Engine::default(), Some(store), &redis_url(), claim)
         .await
         .expect("connect");
     (router, consumer)
+}
+
+async fn connection() -> ConnectionManager {
+    let client = redis::Client::open(redis_url()).expect("a valid REDIS_URL");
+    ConnectionManager::new(client).await.expect("connect")
+}
+
+/// The lease of `instance`, after dropping the one an earlier run of the test left.
+async fn fresh_claim(instance: &str) -> Claim {
+    let mut connection = connection().await;
+    let _: usize = connection.del(alive_key(instance)).await.expect("del");
+    Claim::take(&mut connection, instance)
+        .await
+        .expect("set")
+        .expect("nobody holds the lease")
 }
 
 /// Sends a command and lets the engine handle it. Returns the `reply_to` of its answer.
@@ -243,16 +265,16 @@ async fn waiting_on_an_empty_list_is_not_an_error() {
 
 // ---- the engine tells the router it runs ----
 
-/// The router asked for two engines. The one that starts moves from `task:to_be_created`
-/// to `task:active`; the other one is still waiting.
+/// The router asked for two engines. The one that starts holds the market's lease and is no
+/// longer waiting; the other one is still waiting.
 #[tokio::test]
 #[ignore = "needs a running Redis at REDIS_URL"]
-async fn a_started_engine_is_active_and_no_longer_waiting() {
+async fn a_started_engine_holds_the_lease_and_is_no_longer_waiting() {
+    let _shared_list = SHARED_LIST.lock().await;
     let instance = "test-consumer-registers";
     let other = "test-consumer-registers-other";
     let mut redis = Router::new(instance).await.connection;
     // what an earlier run of the test left
-    let _: usize = redis.srem("task:active", instance).await.expect("srem");
     for name in [instance, other] {
         let _: usize = redis
             .lrem("task:to_be_created", 0, name)
@@ -266,19 +288,115 @@ async fn a_started_engine_is_active_and_no_longer_waiting() {
 
     let _started = start(instance).await;
 
-    let active: bool = redis
-        .sismember("task:active", instance)
-        .await
-        .expect("sismember");
+    let seconds_left: i64 = redis.ttl(alive_key(instance)).await.expect("ttl");
     let waiting: Vec<String> = redis
         .lrange("task:to_be_created", 0, -1)
         .await
         .expect("lrange");
-    assert!(active, "the engine is in task:active");
+    assert!(
+        (1..=LEASE_SECONDS as i64).contains(&seconds_left),
+        "the lease expires in {seconds_left} s"
+    );
     assert!(!waiting.iter().any(|name| name == instance), "{waiting:?}");
     assert!(waiting.iter().any(|name| name == other), "{waiting:?}");
     let _: usize = redis
         .lrem("task:to_be_created", 0, other)
+        .await
+        .expect("lrem");
+}
+
+/// Only one engine can hold a market. A second request for a market that is served is
+/// dropped, so two engines never run the same book.
+#[tokio::test]
+#[ignore = "needs a running Redis at REDIS_URL"]
+async fn a_market_with_an_engine_cant_be_taken_again() {
+    let instance = "test-consumer-one-engine";
+    let _first = fresh_claim(instance).await;
+    let mut connection = connection().await;
+
+    let second = Claim::take(&mut connection, instance).await.expect("set");
+
+    assert!(second.is_none(), "{second:?}");
+}
+
+/// Giving the market back releases the lease. If commands came in meanwhile, the market is
+/// asked for again, so they don't wait for an engine that is gone.
+#[tokio::test]
+#[ignore = "needs a running Redis at REDIS_URL"]
+async fn giving_the_market_back_asks_again_for_waiting_commands() {
+    let _shared_list = SHARED_LIST.lock().await;
+    let instance = "test-consumer-gives-back";
+    let (mut router, mut consumer) = start(instance).await;
+    let _: usize = router
+        .connection
+        .lrem("task:to_be_created", 0, instance)
+        .await
+        .expect("lrem");
+    router.send(set_market()).await;
+
+    consumer.disconnect().await.expect("disconnect");
+
+    let leased: bool = router
+        .connection
+        .exists(alive_key(instance))
+        .await
+        .expect("exists");
+    let waiting: Vec<String> = router
+        .connection
+        .lrange("task:to_be_created", 0, -1)
+        .await
+        .expect("lrange");
+    assert!(!leased, "the lease was released");
+    assert!(waiting.iter().any(|name| name == instance), "{waiting:?}");
+    let _: usize = router
+        .connection
+        .lrem("task:to_be_created", 0, instance)
+        .await
+        .expect("lrem");
+}
+
+/// An engine whose lease ran out (another engine may have the market now) stops taking
+/// commands, and giving back doesn't free the other engine's lease.
+#[tokio::test]
+#[ignore = "needs a running Redis at REDIS_URL"]
+async fn an_engine_that_lost_its_lease_stops() {
+    let _shared_list = SHARED_LIST.lock().await;
+    let instance = "test-consumer-lost-lease";
+    let (mut router, mut consumer) = start(instance).await;
+    // the lease ran out and another engine took the market
+    let _: usize = router
+        .connection
+        .del(alive_key(instance))
+        .await
+        .expect("del");
+    let _other = Claim::take(&mut router.connection, instance)
+        .await
+        .expect("set")
+        .expect("the lease is free");
+    router.send(set_market()).await;
+
+    let stop = consumer.handle_next().await.expect("handle_next");
+    consumer.disconnect().await.expect("disconnect");
+
+    assert!(stop, "the engine stops serving the market");
+    let left: usize = router
+        .connection
+        .llen(format!("task:pending:{instance}"))
+        .await
+        .expect("llen");
+    assert_eq!(
+        left, 1,
+        "the command was left for the engine that holds the lease"
+    );
+    let leased: bool = router
+        .connection
+        .exists(alive_key(instance))
+        .await
+        .expect("exists");
+    assert!(leased, "the other engine's lease is still there");
+    let _: usize = router
+        .connection
+        .lrem("task:to_be_created", 0, instance)
         .await
         .expect("lrem");
 }
@@ -360,6 +478,7 @@ async fn an_answered_rejection_is_already_saved() {
 #[tokio::test]
 #[ignore = "needs Redis at REDIS_URL"]
 async fn the_engine_takes_the_market_the_router_left_in_redis() {
+    let _shared_list = SHARED_LIST.lock().await;
     let client = redis::Client::open(redis_url()).expect("a valid REDIS_URL");
     let mut connection = ConnectionManager::new(client).await.expect("connect");
     let _: usize = connection.del("task:to_be_created").await.expect("del");
@@ -368,12 +487,16 @@ async fn the_engine_takes_the_market_the_router_left_in_redis() {
         .await
         .expect("rpush");
 
+    for market in ["BTC-USD", "ETH-USD"] {
+        let _: usize = connection.del(alive_key(market)).await.expect("del");
+    }
+
     let first = claim_instance(&redis_url()).await.expect("claim");
     let second = claim_instance(&redis_url()).await.expect("claim");
 
     // each engine gets a different market, and the list is empty afterwards
-    assert_eq!(first.as_deref(), Some("BTC-USD"));
-    assert_eq!(second.as_deref(), Some("ETH-USD"));
+    assert_eq!(first.map(|c| c.market).as_deref(), Some("BTC-USD"));
+    assert_eq!(second.map(|c| c.market).as_deref(), Some("ETH-USD"));
     let left: usize = connection.llen("task:to_be_created").await.expect("llen");
     assert_eq!(left, 0);
 }

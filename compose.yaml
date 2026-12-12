@@ -105,10 +105,11 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
-    # The engine serves one market: it takes the name of a waiting market from the router's
-    # `task:to_be_created` list in redis when it starts, and exits when it has been idle (or has run
-    # for 30 s), so compose restarts it. It is only healthy while it holds a market. There is no KEDA
-    # here, so this one container takes the waiting markets in turn.
+    # The engine serves one market at a time: it takes the name of a waiting market from the
+    # router's `task:to_be_created` list in redis, serves it until it has been idle (or has had it
+    # for 30 s), gives it back, and waits for the next one, without exiting. It is only healthy
+    # while it holds a market. There is no KEDA here, so this one container takes the waiting
+    # markets in turn.
     environment:
       # these two vars are the same, and need to be changed with router
       ROUTER_REDIS_URL: redis://tradingengine-redis:6379

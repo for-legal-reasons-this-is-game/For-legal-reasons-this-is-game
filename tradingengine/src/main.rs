@@ -1,74 +1,148 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
+use tonic_health::ServingStatus;
+use tonic_health::server::HealthReporter;
 use tradingengine::command_cache::DEFAULT_CACHE_CAPACITY;
 use tradingengine::engine::Engine;
 use tradingengine::event_sender::{EventSender, NewEvents};
 use tradingengine::redis_store::RedisStore;
-use tradingengine::router_consumer::{RouterConsumer, claim_instance};
+use tradingengine::router_consumer::{Claim, RouterConsumer, claim_instance};
 
-const ENGINE_LIFETIME: f64 = 30.0;
+/// How long the engine serves one market before it gives it back and takes whichever market
+/// waits next. A market with commands left is asked for again, so it is served again soon.
+const ENGINE_LIFETIME: Duration = Duration::from_secs(30);
+const HEALTH_SERVICE: &str = "trading.v1.TradingEngine";
 
+type Error = Box<dyn std::error::Error>;
+
+struct Settings {
+    router_url: String,
+    store_url: String,
+    consumer_url: String,
+}
+
+/// The engine runs until Kubernetes (or compose, or Ctrl-C) asks it to stop. In the meantime it
+/// serves one market at a time: it takes a waiting market, serves it until it is idle or has had
+/// it for [`ENGINE_LIFETIME`], gives it back, and waits for the next.
+///
+/// It doesn't exit between markets: an exit would be counted as a crash, and every restart
+/// would be held back longer than the one before (up to 5 minutes in Kubernetes).
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (mut consumer, sender_task) = create_consumer().await?;
+async fn main() -> Result<(), Error> {
+    let settings = Settings {
+        router_url: env("ROUTER_REDIS_URL")?,
+        store_url: env("REDIS_URL")?,
+        consumer_url: env("CONSUMER_URL")?,
+    };
+    let stop = stop_requested();
+    let health = spawn_health_service().await?;
 
-    spawn_health_service().await?;
-
-    loop {
-        if Instant::now() > consumer.start_time + Duration::from_secs_f64(ENGINE_LIFETIME)
-            || consumer.handle_next().await?
-        {
-            break;
-        }
+    while !stop.load(Ordering::SeqCst) {
+        let Some(claim) = claim_instance(&settings.router_url).await? else {
+            continue; // nothing is waiting
+        };
+        health
+            .set_service_status(HEALTH_SERVICE, ServingStatus::Serving)
+            .await;
+        let served = serve(&settings, claim, &stop).await;
+        health
+            .set_service_status(HEALTH_SERVICE, ServingStatus::NotServing)
+            .await;
+        // a Redis error ends the process (and Kubernetes restarts it), but only after the
+        // market was given back
+        served?;
     }
-    consumer.stop_sending_events();
-    let _ = tokio::time::timeout(Duration::from_secs(5), sender_task).await;
-    consumer.disconnect().await?;
+    println!("ENGINE: stopped");
     Ok(())
 }
 
-async fn spawn_health_service() -> Result<(), Box<dyn std::error::Error>> {
+/// Serves the claimed market until it is idle, its time is up, or a stop is asked for. Gives
+/// the market back in every case where the process is still running, errors included.
+async fn serve(settings: &Settings, claim: Claim, stop: &AtomicBool) -> Result<(), Error> {
+    let market = claim.market.clone();
+    println!("ENGINE: serving market {market}");
+    let (mut consumer, sender_task) = create_consumer(settings, claim).await?;
+
+    let served = loop {
+        if stop.load(Ordering::SeqCst) || consumer.start_time.elapsed() > ENGINE_LIFETIME {
+            break Ok(());
+        }
+        match consumer.handle_next().await {
+            Ok(false) => {}
+            Ok(true) => break Ok(()),
+            Err(error) => break Err(error),
+        }
+    };
+
+    consumer.stop_sending_events();
+    let _ = tokio::time::timeout(Duration::from_secs(5), sender_task).await;
+    let given_back = consumer.disconnect().await;
+    match &given_back {
+        Ok(()) => println!("ENGINE: gave market {market} back"),
+        Err(error) => eprintln!("ENGINE: couldn't give market {market} back: {error}"),
+    }
+    served?;
+    given_back?;
+    Ok(())
+}
+
+/// Set when SIGTERM (Kubernetes stopping the pod) or Ctrl-C comes. The engine finishes the
+/// command it is running and gives its market back, instead of dying in the middle.
+fn stop_requested() -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    tokio::spawn(async move {
+        let mut sigterm = signal(SignalKind::terminate()).expect("a SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = sigterm.recv() => {}
+        }
+        println!("ENGINE: asked to stop, finishing the current command");
+        flag.store(true, Ordering::SeqCst);
+    });
+    stop
+}
+
+fn env(name: &str) -> Result<String, Error> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("{name} is not set or empty!").into())
+}
+
+/// The health service reports SERVING only while the engine holds a market.
+async fn spawn_health_service() -> Result<HealthReporter, Error> {
     // health reporter is for setting status of server (at the moment only docker checks it, so dont change it), health server is a service for advertising
     // health so we can actually start the backend after this is ready.
     let (health_reporter, health_server) = tonic_health::server::health_reporter();
     let grpc_addr = "0.0.0.0:50051".parse()?;
     health_reporter
-        .set_service_status(
-            "trading.v1.TradingEngine",
-            tonic_health::ServingStatus::Serving,
-        )
+        .set_service_status(HEALTH_SERVICE, ServingStatus::NotServing)
         .await;
     tokio::spawn(
         tonic::transport::Server::builder()
             .add_service(health_server)
             .serve(grpc_addr),
     );
-    Ok(())
+    Ok(health_reporter)
 }
 
-async fn create_consumer() -> Result<(RouterConsumer, JoinHandle<()>), Box<dyn std::error::Error>> {
-    let router_url = std::env::var("ROUTER_REDIS_URL")
-        .ok()
-        .filter(|router_url| !router_url.is_empty())
-        .ok_or("ROUTER_REDIS_URL is not set!")?;
-    // the market this engine serves: the router leaves it in redis for the engine to take
-    let instance = claim_instance(&router_url)
-        .await?
-        .ok_or("no market is waiting for an engine in redis")?;
-    println!("ENGINE: serving market {instance}");
-    let store_url = std::env::var("REDIS_URL")
-        .ok()
-        .filter(|store_url| !store_url.is_empty())
-        .ok_or("REDIS_URL is not set or empty!")?;
-    let mut store = RedisStore::connect(&store_url, &instance).await?;
+async fn create_consumer(
+    settings: &Settings,
+    claim: Claim,
+) -> Result<(RouterConsumer, JoinHandle<()>), Error> {
+    let mut store = RedisStore::connect(&settings.store_url, &claim.market).await?;
     // everything the engine saved before it stopped. on the first start redis has
     // nothing, and that loads as an empty engine
     let state = store.load_engine_state().await?;
     let engine = Engine::new_from_state(state, DEFAULT_CACHE_CAPACITY)?;
-    let (new_events, sender_task) = spawn_event_sender(&engine)?;
-    let mut consumer = RouterConsumer::new(engine, Some(store), &router_url, &instance).await?;
+    let (new_events, sender_task) = spawn_event_sender(&settings.consumer_url, &engine)?;
+    let mut consumer =
+        RouterConsumer::new(engine, Some(store), &settings.router_url, claim).await?;
     consumer.send_events_to(new_events);
     Ok((consumer, sender_task))
 }
@@ -76,14 +150,11 @@ async fn create_consumer() -> Result<(RouterConsumer, JoinHandle<()>), Box<dyn s
 /// starts the task that pushes the events to the consumer. it begins with the history
 /// loaded from redis, so a restart sends the kept events again
 fn spawn_event_sender(
+    consumer_url: &str,
     engine: &Engine,
-) -> Result<(NewEvents, JoinHandle<()>), Box<dyn std::error::Error>> {
-    let consumer_url = std::env::var("CONSUMER_URL")
-        .ok()
-        .filter(|consumer_url| !consumer_url.is_empty())
-        .expect("CONSUMER_URL is not set or empty!");
+) -> Result<(NewEvents, JoinHandle<()>), Error> {
     let (sender, new_events) =
-        EventSender::new(&consumer_url, engine.event_history().iter().cloned())?;
+        EventSender::new(consumer_url, engine.event_history().iter().cloned())?;
     let sender_task = tokio::spawn(sender.run());
     Ok((new_events, sender_task))
 }
